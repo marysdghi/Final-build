@@ -33,10 +33,13 @@ import {
   buildInteractables,
   buildWorldColliders,
   COLLECTIBLES,
+  getNearestSnowZoneName,
   getTrainSchedule,
   getZoneNameAt,
+  isInSnowCollectionZone,
   isPointInBuildingInterior,
   NPC_DEFINITIONS,
+  NPC_VOICE_PROFILES,
   SANTA_DIALOGUES,
   SANTA_LANDING_POS,
   SEAT_ANCHORS,
@@ -59,6 +62,7 @@ import {
 } from './physics';
 import { createTextureBundle, TextureBundle } from './textures';
 import {
+  ActionPose,
   createCharacterRig,
   createFirstPersonArms,
   createHeldItemMesh,
@@ -132,15 +136,18 @@ export class EvermoreEngine {
   private toastMessage: string | null = null;
   private toastTimer = 0;
 
-  // Globe inspection orbit (cleanly frames entire dome + base + bow between title and CTA buttons)
+  // Globe inspection orbit (cleanly frames entire dome + base + bow below title with zero crown overlap)
   private globeYaw = 0.04;
-  private globePitch = 0.2;
-  private globeDist = 160;
+  private globePitch = 0.19;
+  private globeDist = 180;
   private snowSwirl = 0;
   private globeShakeAmp = 0;
   private globeShakePhase = 0;
   private activeEmote: EmoteId | null = null;
   private emoteTimer = 0;
+  private actionPose: ActionPose = null;
+  private actionPoseTimer = 0;
+  private pendingSnowballThrow: { timer: number; dirX: number; dirY: number; dirZ: number } | null = null;
 
   // Shared player controller + Dual camera rig
   private player = createPlayerState(0, 0, 12.2, 0);
@@ -209,6 +216,28 @@ export class EvermoreEngine {
   private giftShopLastStage: GiftShopStage | null = null;
   private onGiftShopOrderReady?: (reward: { name: string; description: string; tier: string; color: string; accent?: string }, opts: GiftShopWrapOptions) => void;
   private activeCarriageIndex = 0;
+  private activeTrainSeatIndex = 0;
+  private snowballCount = 0;
+  private snowballCooldown = 0;
+  private snowballGeo = new THREE.SphereGeometry(0.11, 10, 8);
+  private snowballMat = new THREE.MeshStandardMaterial({ color: '#f4f8ff', roughness: 0.72, metalness: 0.02 });
+  private snowBurstGeo = new THREE.SphereGeometry(0.055, 6, 5);
+  private snowballs: Array<{
+    mesh: THREE.Mesh;
+    vx: number;
+    vy: number;
+    vz: number;
+    age: number;
+    fromNpcId?: string;
+  }> = [];
+  private snowBursts: Array<{
+    mesh: THREE.Mesh;
+    vx: number;
+    vy: number;
+    vz: number;
+    age: number;
+    maxAge: number;
+  }> = [];
   private doorStates = new Map<string, { open: boolean; anim: number }>();
   private tableItems = new Map<string, { item: HeldItem; mesh: THREE.Group }>();
 
@@ -402,10 +431,10 @@ export class EvermoreEngine {
     this.santa.group.visible = false;
     this.scene.add(this.santa.group);
 
-    // Initialize physical hinged doors (sync open state with buildWorldColliders)
+    // Initialize physical hinged doors CLOSED by default (matching solid door colliders in buildWorldColliders)
     ['sugarplum_cafe', 'the_hearth', 'secret_post', 'santas_workshop'].forEach((doorId) => {
-      this.doorStates.set(doorId, { open: true, anim: 1 });
-      this.village.setDoorOpen(doorId, 1);
+      this.doorStates.set(doorId, { open: false, anim: 0 });
+      this.village.setDoorOpen(doorId, 0);
     });
 
     // Spawn 8 charming diverse Victorian townsfolk NPCs across the village
@@ -560,6 +589,11 @@ export class EvermoreEngine {
       this.triggerPrimaryInteract();
       return;
     }
+    if (e.code === 'KeyF' && !e.repeat && !this.modalOpen && !this.isOnTrain && !this.insideCinema) {
+      if (this.snowballCount > 0) this.throwSnowball();
+      else this.scoopSnowball();
+      return;
+    }
     if (e.code === 'KeyM' && !e.repeat) {
       this.callbacks.onOpenModal(this.modalOpen ? null : 'map');
       return;
@@ -624,7 +658,7 @@ export class EvermoreEngine {
   private handleWheel = (e: WheelEvent) => {
     if (this.modalOpen) return;
     if (this.stage === 'globe') {
-      this.globeDist = Math.max(76, Math.min(178, this.globeDist + e.deltaY * 0.05));
+      this.globeDist = Math.max(82, Math.min(200, this.globeDist + e.deltaY * 0.05));
     } else if (this.stage === 'playing' && this.rig.mode === 'TPP') {
       this.settings.tppDistance = Math.max(2.6, Math.min(7.5, this.settings.tppDistance + e.deltaY * 0.004));
     }
@@ -764,6 +798,7 @@ export class EvermoreEngine {
         worldPos: new THREE.Vector3(nearNpc.x, nearNpc.y + 2.15, nearNpc.z),
         timer: 3.4,
       };
+      this.audio.speakDialogue(nearNpc.def.id, reply, NPC_VOICE_PROFILES[nearNpc.def.id]);
     }
     this.emitHud();
   }
@@ -993,12 +1028,283 @@ export class EvermoreEngine {
     if (!this.isOnTrain) return;
     const count = Math.max(1, this.village.carriageAnchors.length);
     const next = ((index % count) + count) % count;
+    const seatIdx = this.village.carriageSeatAnchors.findIndex((s) => s.carriageIndex === next);
+    if (seatIdx >= 0) {
+      this.selectTrainSeat(seatIdx);
+      return;
+    }
     if (next === this.activeCarriageIndex) return;
     this.activeCarriageIndex = next;
-    const names = ['Car 1 · Standard', 'Car 2 · Observation', 'Car 3 · Festive Family'];
+    const names = ['Car 1 · Parlour', 'Car 2 · Observation', 'Car 3 · Dining'];
     this.audio.playDoorToggle(true);
     this.showToast(`Moved to ${names[next] ?? `Car ${next + 1}`}`);
     this.emitHud();
+  }
+
+  public selectTrainSeat(seatIdx: number) {
+    if (!this.isOnTrain) return;
+    const seats = this.village.carriageSeatAnchors;
+    if (!seats.length) return;
+    const next = ((seatIdx % seats.length) + seats.length) % seats.length;
+    const seat = seats[next];
+    this.activeTrainSeatIndex = next;
+    this.activeCarriageIndex = seat.carriageIndex;
+    this.rig.yaw = seat.lookYawLocal;
+    this.rig.pitch = -0.04;
+    this.audio.playDoorToggle(true);
+    this.showToast(`Seated: ${seat.label}`);
+    this.emitHud();
+  }
+
+  public stepTrainSeat(delta: number) {
+    this.selectTrainSeat(this.activeTrainSeatIndex + delta);
+  }
+
+  public scoopSnowball(): boolean {
+    if (this.stage !== 'playing' || this.isOnTrain || this.insideCinema) return false;
+    const insideId = isPointInBuildingInterior(this.player.x, this.player.z);
+    if (insideId) {
+      this.showToast('Step outside to a snowy clearing to pack a snowball.');
+      return false;
+    }
+    if (this.player.isSeated) {
+      this.showToast('Stand up first to gather snow.');
+      return false;
+    }
+    const zone = isInSnowCollectionZone(this.player.x, this.player.z);
+    if (!zone) {
+      const nearest = getNearestSnowZoneName(this.player.x, this.player.z);
+      this.showToast(`Find soft snow at ${nearest} to scoop a snowball.`);
+      return false;
+    }
+    if (this.snowballCount >= 5) {
+      this.showToast('Snowball pocket full (5/5) · Press F to throw!');
+      return false;
+    }
+    this.snowballCount += 1;
+    this.actionPose = 'scoop';
+    this.actionPoseTimer = 0.52;
+    this.fpArms.triggerReach();
+    this.audio.playSnowPack();
+    this.spawnSnowBurst(this.player.x, this.player.y + 0.16, this.player.z, 6);
+    this.showToast(`Packed snowball at ${zone.name} (${this.snowballCount}/5) · Press F to throw`);
+    this.emitHud();
+    return true;
+  }
+
+  private spawnSnowBurst(x: number, y: number, z: number, count = 10) {
+    for (let i = 0; i < count; i++) {
+      if (this.snowBursts.length > 90) break;
+      const mat = new THREE.MeshBasicMaterial({ color: '#eef4ff', transparent: true, opacity: 0.92 });
+      const mesh = new THREE.Mesh(this.snowBurstGeo, mat);
+      mesh.position.set(x, y, z);
+      const ang = Math.random() * Math.PI * 2;
+      const spd = 1.1 + Math.random() * 2.8;
+      this.scene.add(mesh);
+      this.snowBursts.push({
+        mesh,
+        vx: Math.cos(ang) * spd,
+        vy: 1.4 + Math.random() * 2.6,
+        vz: Math.sin(ang) * spd,
+        age: 0,
+        maxAge: 0.42 + Math.random() * 0.25,
+      });
+    }
+  }
+
+  private spawnThrownSnowball(dirX: number, dirY: number, dirZ: number) {
+    const speed = 16.5;
+    const mesh = new THREE.Mesh(this.snowballGeo, this.snowballMat);
+    mesh.position.set(
+      this.player.x + dirX * 0.58,
+      this.player.y + (this.player.isSeated ? 1.05 : 1.45) + dirY * 0.32,
+      this.player.z + dirZ * 0.58
+    );
+    this.scene.add(mesh);
+    this.snowballs.push({
+      mesh,
+      vx: dirX * speed,
+      vy: dirY * speed + 2.2,
+      vz: dirZ * speed,
+      age: 0,
+    });
+    this.audio.playSnowPack();
+  }
+
+  public throwSnowball(): boolean {
+    if (this.stage !== 'playing' || this.isOnTrain || this.insideCinema || this.snowballCooldown > 0 || this.pendingSnowballThrow) return false;
+    if (this.snowballCount <= 0) {
+      return this.scoopSnowball();
+    }
+    this.snowballCount -= 1;
+    this.snowballCooldown = 0.46;
+    const pitchBoost = Math.max(-0.25, Math.min(0.65, this.rig.pitch + 0.14));
+    const cosP = Math.cos(pitchBoost);
+    const dirX = -Math.sin(this.rig.yaw) * cosP;
+    const dirY = Math.sin(pitchBoost);
+    const dirZ = -Math.cos(this.rig.yaw) * cosP;
+    // Brief windup before forward throw release so arm & trajectory match naturally in both FPP and TPP
+    this.player.yaw = this.rig.yaw;
+    this.actionPose = 'throw_windup';
+    this.actionPoseTimer = 0.14;
+    this.pendingSnowballThrow = { timer: 0.13, dirX, dirY, dirZ };
+    this.emitHud();
+    return true;
+  }
+
+  private launchNpcReturnSnowball(npc: { def: NpcDefinition; x: number; y: number; z: number }) {
+    const dx = this.player.x - npc.x;
+    const dy = (this.player.y + 1.25) - (npc.y + 1.35);
+    const dz = this.player.z - npc.z;
+    const horiz = Math.max(1.5, Math.hypot(dx, dz));
+    const speed = Math.min(13.5, Math.max(7.5, horiz * 1.15));
+    const flightTime = horiz / speed;
+    const mesh = new THREE.Mesh(this.snowballGeo, this.snowballMat);
+    mesh.position.set(npc.x, npc.y + 1.35, npc.z);
+    this.scene.add(mesh);
+    this.snowballs.push({
+      mesh,
+      vx: (dx / horiz) * speed + (Math.random() - 0.5) * 0.65,
+      vy: dy / Math.max(0.25, flightTime) + 0.5 * 11.5 * flightTime,
+      vz: (dz / horiz) * speed + (Math.random() - 0.5) * 0.65,
+      age: 0,
+      fromNpcId: npc.def.id,
+    });
+  }
+
+  private triggerNpcSnowballReaction(
+    npc: { def: NpcDefinition; x: number; y: number; z: number; yaw: number; pauseTimer: number; emote?: EmoteId | null; emoteTimer?: number },
+    directHit: boolean
+  ) {
+    const roll = Math.random();
+    npc.yaw = Math.atan2(-(this.player.x - npc.x), -(this.player.z - npc.z));
+    npc.pauseTimer = 2.6;
+    if (roll < 0.34) {
+      npc.emote = 'laugh';
+      npc.emoteTimer = 2.6;
+      const quips = ['Ha! What a toss!', 'Missed me by a snowflake!', 'Oh! Right on the scarf!'];
+      this.activeBubble = {
+        speaker: npc.def.name,
+        text: directHit ? quips[2] : quips[1],
+        worldPos: new THREE.Vector3(npc.x, npc.y + 2.15, npc.z),
+        timer: 3.2,
+      };
+      this.launchNpcReturnSnowball(npc);
+    } else if (roll < 0.62) {
+      npc.emote = 'happy_jump';
+      npc.emoteTimer = 1.6;
+      this.activeBubble = {
+        speaker: npc.def.name,
+        text: directHit ? 'Whoa! Cold one! Watch out—incoming!' : 'Sneaky! Now it is my turn!',
+        worldPos: new THREE.Vector3(npc.x, npc.y + 2.15, npc.z),
+        timer: 3.2,
+      };
+      this.launchNpcReturnSnowball(npc);
+    } else if (roll < 0.84) {
+      npc.emote = 'clap';
+      npc.emoteTimer = 2.2;
+      this.activeBubble = {
+        speaker: npc.def.name,
+        text: 'Splendid aim! Happy Christmas snowball fight!',
+        worldPos: new THREE.Vector3(npc.x, npc.y + 2.15, npc.z),
+        timer: 3.0,
+      };
+    } else {
+      npc.emote = 'wave';
+      npc.emoteTimer = 2.0;
+      this.activeBubble = {
+        speaker: npc.def.name,
+        text: 'Hee-hee! Let it snow!',
+        worldPos: new THREE.Vector3(npc.x, npc.y + 2.15, npc.z),
+        timer: 2.8,
+      };
+    }
+    if (this.activeBubble) {
+      this.audio.speakDialogue(npc.def.id, this.activeBubble.text, NPC_VOICE_PROFILES[npc.def.id]);
+    }
+    this.audio.playChime(directHit ? 783.99 : 659.25);
+  }
+
+  private stepSnowballs(dt: number) {
+    this.snowballCooldown = Math.max(0, this.snowballCooldown - dt);
+    const GRAV = 11.5;
+    for (let i = this.snowballs.length - 1; i >= 0; i--) {
+      const sb = this.snowballs[i];
+      sb.age += dt;
+      sb.vy -= GRAV * dt;
+      sb.mesh.position.x += sb.vx * dt;
+      sb.mesh.position.y += sb.vy * dt;
+      sb.mesh.position.z += sb.vz * dt;
+      const sx = sb.mesh.position.x;
+      const sy = sb.mesh.position.y;
+      const sz = sb.mesh.position.z;
+
+      let hit = false;
+      if (sy <= 0.1 || sb.age > 3.2) {
+        this.spawnSnowBurst(sx, Math.max(0.12, sy), sz, 9);
+        hit = true;
+      } else if (!sb.fromNpcId) {
+        // Player snowball -> check NPC hits or playful close dodges!
+        for (const npc of this.npcs) {
+          const distXZ = Math.hypot(sx - npc.x, sz - npc.z);
+          if (distXZ < 0.72 && sy >= npc.y && sy <= npc.y + 2.05) {
+            this.spawnSnowBurst(sx, sy, sz, 14);
+            this.triggerNpcSnowballReaction(npc, true);
+            hit = true;
+            break;
+          }
+          if (distXZ < 1.35 && sy >= npc.y && sy <= npc.y + 1.8 && !npc.emote) {
+            // Playful dodge reaction when snowball whizzes right past!
+            this.triggerNpcSnowballReaction(npc, false);
+          }
+        }
+      } else {
+        // Return snowball from NPC -> gentle playful puff when reaching player
+        const pDist = Math.hypot(sx - this.player.x, sz - this.player.z);
+        if (pDist < 0.65 && sy >= this.player.y && sy <= this.player.y + 1.9) {
+          this.spawnSnowBurst(sx, sy, sz, 14);
+          this.audio.playSnowPack();
+          this.showToast('Boop! A friendly snowball puff landed on your coat!');
+          hit = true;
+        }
+      }
+
+      // Check solid building/prop collision
+      if (!hit) {
+        for (const box of this.colliders) {
+          if (!box.solidForCamera) continue;
+          if (sy < box.minY || sy > box.maxY) continue;
+          if (sx > box.minX - 0.08 && sx < box.maxX + 0.08 && sz > box.minZ - 0.08 && sz < box.maxZ + 0.08) {
+            this.spawnSnowBurst(sx, sy, sz, 8);
+            hit = true;
+            break;
+          }
+        }
+      }
+
+      if (hit) {
+        this.scene.remove(sb.mesh);
+        this.snowballs.splice(i, 1);
+      }
+    }
+
+    for (let i = this.snowBursts.length - 1; i >= 0; i--) {
+      const bp = this.snowBursts[i];
+      bp.age += dt;
+      bp.vy -= 7.5 * dt;
+      bp.mesh.position.x += bp.vx * dt;
+      bp.mesh.position.y += bp.vy * dt;
+      bp.mesh.position.z += bp.vz * dt;
+      const mat = bp.mesh.material as THREE.MeshBasicMaterial;
+      mat.opacity = Math.max(0, 0.92 * (1 - bp.age / bp.maxAge));
+      const sc = 1 + (bp.age / bp.maxAge) * 0.85;
+      bp.mesh.scale.set(sc, sc, sc);
+      if (bp.age >= bp.maxAge) {
+        this.scene.remove(bp.mesh);
+        mat.dispose();
+        this.snowBursts.splice(i, 1);
+      }
+    }
   }
 
   public capturePostcardDataUrl(caption: string, pose: string): string | undefined {
@@ -1063,6 +1369,7 @@ export class EvermoreEngine {
     this.colliders.forEach((col) => {
       if (col.isDoor && col.doorId === doorId) {
         col.solidForPlayer = !st.open;
+        col.solidForCamera = !st.open;
       }
     });
     this.fpArms.triggerReach();
@@ -1257,10 +1564,17 @@ export class EvermoreEngine {
     }
     this.player.isSeated = false;
     this.isOnTrain = true;
-    this.rig.yaw = Math.PI * 0.5;
+    this.activeTrainSeatIndex = 0;
+    this.activeCarriageIndex = 0;
+    const seat = this.village.carriageSeatAnchors[0];
+    this.rig.yaw = seat ? seat.lookYawLocal : Math.PI * 0.44;
     this.rig.pitch = -0.04;
     this.audio.playTrainBell();
-    this.showToast('Aboard the Alpine Express · Exit unlocks when stopped at a station');
+    this.showToast(
+      seat
+        ? `Seated at ${seat.label} · Switch window seats anytime`
+        : 'Aboard the Alpine Express · Exit unlocks when stopped at a station'
+    );
     this.syncBodyState();
     this.emitHud();
     return true;
@@ -1318,7 +1632,7 @@ export class EvermoreEngine {
     this.village.cinema.setActive(false);
     this.audio.setCinemaActive(false);
     this.audio.playDoorToggle(true);
-    const safe = resolveSafeArrival(5.1, -6.4, -0.52, this.colliders);
+    const safe = resolveSafeArrival(4.6, -7.1, -0.52, this.colliders);
     this.player.x = safe.x;
     this.player.y = 0;
     this.player.z = safe.z;
@@ -1348,6 +1662,13 @@ export class EvermoreEngine {
 
   public nextCinemaFilm() {
     this.village.cinema.nextFilm();
+    const cs = this.village.cinema.getState();
+    this.showToast(`Screening: ${cs.filmTitle}`);
+    this.emitHud();
+  }
+
+  public selectCinemaFilm(index: number) {
+    this.village.cinema.selectFilm(index);
     const cs = this.village.cinema.getState();
     this.showToast(`Screening: ${cs.filmTitle}`);
     this.emitHud();
@@ -1572,18 +1893,40 @@ export class EvermoreEngine {
       this.callbacks.onOpenModal('wishWall');
       return;
     }
+    if (target.kind === 'postbox') {
+      this.callbacks.onOpenModal('mailbox');
+      return;
+    }
     if (target.kind === 'pet') {
       const petId = (target.npcId || 'barnaby') as 'barnaby' | 'mittens' | 'tilly' | 'snowdrop';
+      const dx = target.x - this.player.x;
+      const dz = target.z - this.player.z;
+      const d = Math.hypot(dx, dz);
+      // Gently step within natural petting reach while honoring colliders
+      if (d > 1.18 && d < 3.6 && !this.player.isSeated) {
+        const move = Math.min(d - 1.05, 0.95);
+        const step = resolveHorizontalCollisions(
+          this.player.x + (dx / d) * move,
+          this.player.y,
+          this.player.z + (dz / d) * move,
+          0.34,
+          this.colliders
+        );
+        this.player.x = step.x;
+        this.player.z = step.z;
+      }
       const faceYaw = Math.atan2(-(target.x - this.player.x), -(target.z - this.player.z));
       this.player.yaw = faceYaw;
       this.rig.yaw = faceYaw;
+      this.actionPose = 'pet';
+      this.actionPoseTimer = 1.65;
       this.village.triggerPetReaction(petId, this.elapsed);
       this.audio.playPetReaction(petId === 'barnaby' ? 'dog' : 'cat');
       const lines: Record<'barnaby' | 'mittens' | 'tilly' | 'snowdrop', { name: string; text: string }> = {
         barnaby: { name: 'Barnaby', text: 'Barnaby wags happily and leans right into your hand!' },
-        mittens: { name: 'Mittens', text: 'Mittens blinks slowly and purrs warm by the Hearth.' },
-        tilly: { name: 'Tilly', text: 'Tilly stretches softly and curls back up with a happy purr.' },
-        snowdrop: { name: 'Snowdrop', text: 'Snowdrop blinks slowly and leans into your scritches with a soft purr.' },
+        mittens: { name: 'Mittens', text: 'Mittens tilts gently, closes her eyes, and purrs warm by the Hearth.' },
+        tilly: { name: 'Tilly', text: 'Tilly leans into your hand with sleepy eyes and a soft purr.' },
+        snowdrop: { name: 'Snowdrop', text: 'Snowdrop closes his eyes happily and raises his head into your scritches.' },
       };
       const entry = lines[petId] ?? lines.barnaby;
       this.activeBubble = {
@@ -1605,6 +1948,7 @@ export class EvermoreEngine {
         timer: 4.5,
       };
       this.audio.playSleighBells();
+      this.audio.speakDialogue('santa', line, NPC_VOICE_PROFILES.santa);
       this.callbacks.onInteract(target);
       return;
     }
@@ -1613,6 +1957,10 @@ export class EvermoreEngine {
       if (npc) {
         const line = npc.def.greetings[Math.floor(Math.random() * npc.def.greetings.length)];
         npc.pauseTimer = 3.2;
+        npc.yaw = Math.atan2(-(this.player.x - npc.x), -(this.player.z - npc.z));
+        npc.rig.root.rotation.y = npc.yaw;
+        this.player.yaw = Math.atan2(-(npc.x - this.player.x), -(npc.z - this.player.z));
+        this.rig.yaw = this.player.yaw;
         this.activeBubble = {
           speaker: npc.def.name,
           text: line,
@@ -1620,6 +1968,7 @@ export class EvermoreEngine {
           timer: 4.0,
         };
         this.audio.playChime(659.25);
+        this.audio.speakDialogue(npc.def.id, line, NPC_VOICE_PROFILES[npc.def.id]);
         this.emitHud();
       }
       return;
@@ -1789,6 +2138,11 @@ export class EvermoreEngine {
       cafeOrder: this.cafeOrder ? { ...this.cafeOrder } : null,
       giftShopOrder: this.giftShopOrder ? { ...this.giftShopOrder } : null,
       activeCarriageIndex: this.activeCarriageIndex,
+      activeTrainSeatIndex: this.activeTrainSeatIndex,
+      activeTrainSeatCount: this.village.carriageSeatAnchors.length,
+      activeTrainSeatLabel: this.village.carriageSeatAnchors[this.activeTrainSeatIndex]?.label,
+      snowballReady: !this.isOnTrain && !this.insideCinema,
+      snowballCount: this.snowballCount,
       trainNextStationName: sched.station.name,
       speechBubble: projectedBubble,
       doorStates: Object.fromEntries(Array.from(this.doorStates.entries()).map(([k, v]) => [k, v.open])),
@@ -2103,8 +2457,36 @@ export class EvermoreEngine {
         npc.routeIdx = (npc.routeIdx + 1) % npc.def.route.length;
       } else {
         const step = Math.min(dist, npc.def.speed * dt);
-        npc.x += (dx / dist) * step;
-        npc.z += (dz / dist) * step;
+        let nx = npc.x + (dx / dist) * step;
+        let nz = npc.z + (dz / dist) * step;
+        // Soft separation from other NPCs so characters never overlap or walk inside each other
+        for (let k = 0; k < this.npcs.length; k++) {
+          if (k === idx) continue;
+          const other = this.npcs[k];
+          const sx = nx - other.x;
+          const sz = nz - other.z;
+          const sd = Math.hypot(sx, sz);
+          if (sd > 0.001 && sd < 0.92) {
+            const push = (0.92 - sd) * 0.5;
+            nx += (sx / sd) * push;
+            nz += (sz / sd) * push;
+          }
+        }
+        // Soft separation from standing player during close encounters
+        if (this.stage === 'playing' && !this.isOnTrain) {
+          const px = nx - this.player.x;
+          const pz = nz - this.player.z;
+          const pd = Math.hypot(px, pz);
+          if (pd > 0.001 && pd < 0.88) {
+            const push = (0.88 - pd) * 0.65;
+            nx += (px / pd) * push;
+            nz += (pz / pd) * push;
+          }
+        }
+        // NPCs obey the exact same solid world colliders (Grand Tree fence, pond fence, walls, closed doors, trees!)
+        const resolved = resolveHorizontalCollisions(nx, tgt.y, nz, 0.38, this.colliders);
+        npc.x = resolved.x;
+        npc.z = resolved.z;
         npc.y = tgt.y;
         const targetYaw = Math.atan2(-dx, -dz);
         let diff = targetYaw - npc.yaw;
@@ -2284,6 +2666,34 @@ export class EvermoreEngine {
       }
     }
 
+    // Physical interaction poses (scoop, throw windup -> release, pet) & handheld snowball visibility
+    if (this.pendingSnowballThrow) {
+      this.pendingSnowballThrow.timer -= dt;
+      if (this.pendingSnowballThrow.timer <= 0) {
+        const pending = this.pendingSnowballThrow;
+        this.pendingSnowballThrow = null;
+        this.spawnThrownSnowball(pending.dirX, pending.dirY, pending.dirZ);
+        this.actionPose = 'throw_release';
+        this.actionPoseTimer = 0.28;
+      }
+    }
+    if (this.actionPoseTimer > 0) {
+      this.actionPoseTimer -= dt;
+      if (this.actionPoseTimer <= 0) {
+        this.actionPose = null;
+        this.actionPoseTimer = 0;
+      }
+    }
+    const showSnowballInHand =
+      !this.heldItem &&
+      !this.isOnTrain &&
+      !this.insideCinema &&
+      (this.snowballCount > 0 || this.actionPose === 'throw_windup' || (this.actionPose === 'scoop' && this.actionPoseTimer < 0.28));
+    this.localAvatar.setActionPose(this.actionPose);
+    this.fpArms.setActionPose(this.actionPose);
+    this.localAvatar.setSnowballVisible(showSnowballInHand);
+    this.fpArms.setSnowballVisible(showSnowballInHand);
+
     // Smooth real Day / Night lighting transition (zero flash, zero state reset!)
     const targetNight = this.timeOfDay === 'night' ? 1 : 0;
     this.nightBlend += (targetNight - this.nightBlend) * (1 - Math.exp(-3.2 * Math.min(dt, 0.05)));
@@ -2316,7 +2726,9 @@ export class EvermoreEngine {
       this.santaPhase === 'flying' || this.santaPhase === 'descending' || this.santaPhase === 'taking_off'
     );
     this.village.cinema.update(dt, this.elapsed);
+    this.globe.animateParlor(this.elapsed);
     this.stepSnow(dt);
+    this.stepSnowballs(dt);
 
     // Animate remote multiplayer avatars
     this.remotePlayers.forEach((rp) => {
@@ -2376,39 +2788,40 @@ export class EvermoreEngine {
 
       if (this.isOnTrain) {
         this.globeShakePivot.rotation.set(0, 0, 0);
-        // Real riding inside moving carriage — switchable across Standard, Observation, and Festive cars!
-        const rideAnchor = this.village.carriageAnchors[this.activeCarriageIndex] ?? this.village.carriageRideAnchor;
+        // Real window-side seating inside independently articulated moving carriages!
+        const seatEntry = this.village.carriageSeatAnchors[this.activeTrainSeatIndex];
+        const rideAnchor = seatEntry?.anchor ?? this.village.carriageAnchors[this.activeCarriageIndex] ?? this.village.carriageRideAnchor;
         rideAnchor.getWorldPosition(_tmpVec);
         this.player.x = _tmpVec.x;
-        this.player.y = _tmpVec.y - 1.5;
+        this.player.y = _tmpVec.y - 1.48;
         this.player.z = _tmpVec.z;
         this.player.isSeated = true;
-        const trainYaw = this.village.carriageGroups[this.activeCarriageIndex]?.rotation.y ?? this.village.trainGroup.rotation.y;
-        const camFrame = computeDualCameraFrame(
-          this.rig,
-          { x: _tmpVec.x, y: _tmpVec.y - 1.05, z: _tmpVec.z },
-          0,
-          true,
-          true,
-          false,
-          { ...this.settings, tppDistance: Math.min(this.settings.tppDistance, 3.6) },
-          [],
-          dt,
-          _outPos,
-          _outLook,
-          true
-        );
-        // Apply carriage world yaw gently so camera views panoramic window naturally
+        const trainYaw = this.village.carriageGroups[seatEntry?.carriageIndex ?? this.activeCarriageIndex]?.rotation.y ?? this.village.trainGroup.rotation.y;
+        const seatWorldPos = { x: _tmpVec.x, y: _tmpVec.y, z: _tmpVec.z };
         if (this.rig.mode === 'FPP') {
-          this.camera.position.set(_tmpVec.x, _tmpVec.y, _tmpVec.z);
+          this.camera.position.set(seatWorldPos.x, seatWorldPos.y + 0.04, seatWorldPos.z);
           this.camera.lookAt(
-            _tmpVec.x - Math.sin(this.rig.yaw + trainYaw) * 10,
-            _tmpVec.y + Math.sin(this.rig.pitch) * 10,
-            _tmpVec.z - Math.cos(this.rig.yaw + trainYaw) * 10
+            seatWorldPos.x - Math.sin(this.rig.yaw + trainYaw) * 12,
+            seatWorldPos.y + Math.sin(this.rig.pitch) * 10,
+            seatWorldPos.z - Math.cos(this.rig.yaw + trainYaw) * 12
           );
         } else {
-          this.camera.position.set(camFrame.position.x, camFrame.position.y + 0.5, camFrame.position.z);
-          this.camera.lookAt(camFrame.lookTarget.x, camFrame.lookTarget.y, camFrame.lookTarget.z);
+          const camFrame = computeDualCameraFrame(
+            this.rig,
+            { x: seatWorldPos.x, y: seatWorldPos.y + 0.55, z: seatWorldPos.z },
+            0,
+            true,
+            true,
+            false,
+            { ...this.settings, tppDistance: Math.min(this.settings.tppDistance, 3.8) },
+            this.colliders,
+            dt,
+            _outPos,
+            _outLook,
+            false
+          );
+          this.camera.position.set(camFrame.position.x, Math.max(seatWorldPos.y + 0.9, camFrame.position.y), camFrame.position.z);
+          this.camera.lookAt(seatWorldPos.x, seatWorldPos.y + 0.15, seatWorldPos.z);
         }
         this.localAvatar.root.visible = false;
         this.fpArms.root.visible = this.rig.mode === 'FPP';
@@ -2438,7 +2851,17 @@ export class EvermoreEngine {
         this.jumpQueued = false;
 
         if (!this.insideCinema && this.stage === 'playing') {
-          pushOutOfMovingTrain(this.player, this.village.trainGroup.position, this.village.trainGroup.rotation.y);
+          const segments = [
+            { pos: this.village.trainGroup.position, yaw: this.village.trainGroup.rotation.y, halfWidth: 1.28, minLz: -2.95, maxLz: 2.55 },
+            ...this.village.carriageGroups.map((cg) => ({
+              pos: cg.position,
+              yaw: cg.rotation.y,
+              halfWidth: 1.28,
+              minLz: -2.35,
+              maxLz: 2.35,
+            })),
+          ];
+          pushOutOfMovingTrain(this.player, this.village.trainGroup.position, this.village.trainGroup.rotation.y, 0.42, segments);
         }
 
         if (this.player.justLandedStrength > 0) {
@@ -2614,6 +3037,16 @@ export class EvermoreEngine {
       this.disposeHeldGroup(mesh);
     });
     this.tableItems.clear();
+    this.snowballs.forEach((sb) => this.scene.remove(sb.mesh));
+    this.snowballs = [];
+    this.snowBursts.forEach((bp) => {
+      this.scene.remove(bp.mesh);
+      (bp.mesh.material as THREE.Material).dispose();
+    });
+    this.snowBursts = [];
+    this.snowballGeo.dispose();
+    this.snowballMat.dispose();
+    this.snowBurstGeo.dispose();
     this.ws?.close();
     this.village.cinema.dispose();
     this.audio.dispose();

@@ -125,9 +125,11 @@ export class EvermoreAudio {
     musicVolume: 0.35,
     ambienceVolume: 0.32,
     sfxVolume: 0.5,
+    voiceVolume: 0.85,
     musicEnabled: true,
     ambienceEnabled: true,
     sfxEnabled: true,
+    voiceEnabled: true,
     muted: false,
   };
   private started = false;
@@ -140,6 +142,8 @@ export class EvermoreAudio {
   private inForest = false;
   private zoneKind: string = 'square';
   private distantBellTimer: number | null = null;
+  private lastSpokenText = '';
+  private lastSpokenAt = 0;
 
   public unlock(): void {
     if (this.started) {
@@ -198,6 +202,9 @@ export class EvermoreAudio {
     this.musicGain.gain.setTargetAtTime(musicOn ? this.settings.musicVolume * 0.25 : 0.0001, now, 0.16);
     this.ambienceGain.gain.setTargetAtTime(ambOn ? this.settings.ambienceVolume * 0.24 : 0.0001, now, 0.22);
     this.sfxGain.gain.setTargetAtTime(sfxOn ? this.settings.sfxVolume * 0.48 : 0.0001, now, 0.08);
+    if (this.settings.muted || this.settings.voiceEnabled === false) {
+      this.stopDialogue();
+    }
   }
 
   public setCinemaActive(active: boolean): void {
@@ -719,7 +726,68 @@ export class EvermoreAudio {
     }
   }
 
+  public isVoiceSupported(): boolean {
+    return typeof window !== 'undefined' && 'speechSynthesis' in window && typeof SpeechSynthesisUtterance !== 'undefined';
+  }
+
+  public stopDialogue(): void {
+    try {
+      if (this.isVoiceSupported()) window.speechSynthesis.cancel();
+    } catch {
+      // ignore unsupported environments
+    }
+  }
+
+  public speakDialogue(
+    speakerId: string,
+    text: string,
+    profile?: { pitch?: number; rate?: number; preferFemale?: boolean }
+  ): { spoken: boolean; reason?: string } {
+    const clean = text.trim();
+    if (!clean) return { spoken: false, reason: 'empty' };
+    if (this.settings.muted || this.settings.voiceEnabled === false) {
+      return { spoken: false, reason: 'muted' };
+    }
+    if (!this.isVoiceSupported()) {
+      return { spoken: false, reason: 'unsupported' };
+    }
+    const nowMs = Date.now();
+    const key = `${speakerId}:${clean}`;
+    if (key === this.lastSpokenText && nowMs - this.lastSpokenAt < 2500) {
+      return { spoken: false, reason: 'duplicate' };
+    }
+    this.lastSpokenText = key;
+    this.lastSpokenAt = nowMs;
+    try {
+      const synth = window.speechSynthesis;
+      synth.cancel(); // prevent overlapping voices
+      const utter = new SpeechSynthesisUtterance(clean);
+      const master = this.settings.masterVolume ?? 0.9;
+      const vVol = this.settings.voiceVolume ?? 0.85;
+      utter.volume = Math.max(0, Math.min(1, master * vVol));
+      utter.pitch = Math.max(0.5, Math.min(1.8, profile?.pitch ?? 1.0));
+      utter.rate = Math.max(0.7, Math.min(1.4, profile?.rate ?? 1.0));
+      const voices = synth.getVoices?.() ?? [];
+      if (voices.length > 0) {
+        const english = voices.filter((v) => v.lang.toLowerCase().startsWith('en'));
+        const pool = english.length > 0 ? english : voices;
+        if (profile?.preferFemale) {
+          const picked = pool.find((v) => /female|samantha|victoria|karen|zira|aria|hazel|serena|moira/i.test(v.name));
+          utter.voice = picked ?? pool[0];
+        } else {
+          const picked = pool.find((v) => /male|daniel|david|george|oliver|arthur|fred|alex|guy/i.test(v.name));
+          utter.voice = picked ?? pool[Math.min(1, pool.length - 1)];
+        }
+      }
+      synth.speak(utter);
+      return { spoken: true };
+    } catch {
+      return { spoken: false, reason: 'error' };
+    }
+  }
+
   public dispose(): void {
+    this.stopDialogue();
     if (this.musicTimer) window.clearInterval(this.musicTimer);
     if (this.crackleTimer) window.clearInterval(this.crackleTimer);
     if (this.distantBellTimer) window.clearInterval(this.distantBellTimer);

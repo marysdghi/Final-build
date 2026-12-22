@@ -175,13 +175,32 @@ function makeWainscotingAndBeams(
     }
   }
 
-  // Exposed warm timber ceiling rafters
+  // Exposed warm timber ceiling rafters + diagonal knee-brace trusses + crown cornice molding
+  const corniceH = height - 0.14;
+  for (const [cx, cz, cw, cd] of [
+    [0, -hd, width - 0.84, 0.14],
+    [0, hd, width - 0.84, 0.14],
+    [-hw, 0, 0.14, depth - 0.84],
+    [hw, 0, 0.14, depth - 0.84],
+  ]) {
+    const corn = new THREE.Mesh(new THREE.BoxGeometry(cw, 0.18, cd), mats.darkWoodMat);
+    corn.position.set(cx, corniceH, cz);
+    g.add(corn);
+  }
+
   const beamCount = 3;
   for (let i = 0; i < beamCount; i++) {
     const z = -hd * 0.62 + (i / (beamCount - 1)) * (hd * 1.24);
-    const beam = new THREE.Mesh(new THREE.BoxGeometry(width - 0.8, 0.2, 0.22), mats.darkWoodMat);
-    beam.position.set(0, height - 0.2, z);
+    const beam = new THREE.Mesh(new THREE.BoxGeometry(width - 0.8, 0.22, 0.24), mats.darkWoodMat);
+    beam.position.set(0, height - 0.22, z);
     g.add(beam);
+    // Decorative oak knee braces framing the truss ends
+    for (const s of [-1, 1]) {
+      const brace = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.72, 0.16), mats.darkWoodMat);
+      brace.position.set(s * (hw - 0.28), height - 0.48, z);
+      brace.rotation.z = s * 0.68;
+      g.add(brace);
+    }
   }
 }
 
@@ -390,12 +409,15 @@ export function dressCafeInterior(g: THREE.Group, w: number, d: number, h: numbe
     g.add(chL, chR, saucer, tinyCup);
   }
 
-  // Velvet curtains flanking east windows + festive garland swags
+  // Velvet curtains flanking arched east windows + moulded cream Victorian arch casings
   for (const wz of [-2.05, 2.05]) {
     const curt = makeCurtainPair(1.38, 1.78, '#681d2a', mats);
     curt.position.set(w / 2 - 0.48, 1.8, wz);
     curt.rotation.y = -Math.PI / 2;
-    g.add(curt);
+    const archTrim = new THREE.Mesh(new THREE.TorusGeometry(0.76, 0.08, 6, 16, Math.PI), mats.creamTrimMat);
+    archTrim.rotation.y = -Math.PI / 2;
+    archTrim.position.set(w / 2 - 0.46, 2.58, wz);
+    g.add(curt, archTrim);
   }
   const topGarland = makeGarlandSwag(4.8, 0.34, mats, 7);
   topGarland.position.set(-3.7, 3.68, 0);
@@ -434,13 +456,24 @@ export function dressHearthInterior(g: THREE.Group, w: number, d: number, h: num
   dm.position.set(w / 2 - 0.95, 0.115, 0);
   g.add(dm);
 
-  // Carved walnut mantel shelf, corbels, stone hearth plinth & brass fender
+  // Carved walnut mantel shelf, corbels, stone firebox hood & brass fender
   const plinth = new THREE.Mesh(new THREE.BoxGeometry(3.85, 0.18, 1.65), mats.stoneMat);
   plinth.position.set(0, 0.14, 2.45);
   const mantel = new THREE.Mesh(new THREE.BoxGeometry(3.9, 0.16, 1.45), mats.darkWoodMat);
   mantel.position.set(0, 2.18, 2.68);
+  const hoodLintel = new THREE.Mesh(new THREE.BoxGeometry(2.3, 0.24, 0.32), mats.darkWoodMat);
+  hoodLintel.position.set(0, 1.46, 2.06);
+  const breastHood = new THREE.Mesh(new THREE.BoxGeometry(2.75, 1.95, 0.72), mats.stoneMat);
+  breastHood.position.set(0, 3.16, 2.98);
   const fender = new THREE.Mesh(new THREE.BoxGeometry(2.1, 0.14, 0.08), mats.brassMat);
   fender.position.set(0, 0.3, 1.72);
+  g.add(hoodLintel, breastHood);
+  // Coffered Tudor oak wall pilasters along north/west walls
+  for (const px of [-w * 0.36, -w * 0.12, w * 0.12, w * 0.36]) {
+    const pil = new THREE.Mesh(new THREE.BoxGeometry(0.16, h - 0.3, 0.08), mats.darkWoodMat);
+    pil.position.set(px, h / 2, -d / 2 + 0.46);
+    g.add(pil);
+  }
   // Crossed birch logs inside firebox over glowing ember bed
   const emberBed = new THREE.Mesh(
     new THREE.BoxGeometry(1.25, 0.14, 0.45),
@@ -548,7 +581,12 @@ export function dressHearthInterior(g: THREE.Group, w: number, d: number, h: num
   drapes.position.set(1.9, 1.8, -d / 2 + 0.48);
   const cr = makeCoatRack(mats, '#183b32', '#8c2836');
   cr.position.set(3.2, 0.08, -2.5);
-  g.add(drapes, cr);
+  const doorGarland = makeGarlandSwag(2.6, 0.24, mats, 5);
+  doorGarland.position.set(w / 2 - 0.56, 3.05, 0);
+  doorGarland.rotation.y = Math.PI / 2;
+  const hearthLantern = makeCandleStick(textures, mats, 0.16, '#fff4d8');
+  hearthLantern.position.set(-2.9, 1.0, -2.2);
+  g.add(drapes, cr, doorGarland, hearthLantern);
 }
 
 /**
@@ -557,13 +595,22 @@ export function dressHearthInterior(g: THREE.Group, w: number, d: number, h: num
 export function dressPostOfficeInterior(g: THREE.Group, w: number, d: number, h: number, textures: TextureBundle, mats: DressingMats) {
   makeWainscotingAndBeams(g, w, d, h, 'east', '#1f4236', mats);
 
-  // Crimson runner rug & entrance mat
+  // Crimson runner rug & entrance mat + Georgian arched fanlight trim above doorway
   const runner = new THREE.Mesh(new THREE.PlaneGeometry(3.4, 2.1), new THREE.MeshStandardMaterial({ map: textures.hearthRug, roughness: 0.92 }));
   runner.rotation.x = -Math.PI / 2;
   runner.position.set(0.35, 0.115, 0);
   const dm = makeDoorMat(textures);
   dm.position.set(w / 2 - 0.95, 0.12, 0);
-  g.add(runner, dm);
+  const doorFanlight = new THREE.Mesh(new THREE.TorusGeometry(1.06, 0.07, 6, 18, Math.PI), mats.brassMat);
+  doorFanlight.rotation.y = -Math.PI / 2;
+  doorFanlight.position.set(w / 2 - 0.47, 2.75, 0);
+  // Georgian cream fluted pilasters flanking the rear sorting wall
+  for (const pz of [-d * 0.34, 0, d * 0.34]) {
+    const pil = new THREE.Mesh(new THREE.BoxGeometry(0.08, h - 0.35, 0.22), mats.creamTrimMat);
+    pil.position.set(-w / 2 + 0.46, h / 2, pz);
+    g.add(pil);
+  }
+  g.add(runner, dm, doorFanlight);
 
   // Brass teller grille bars above desk edge (with wide central pass-through arch)
   for (const gz of [-1.65, -1.25, 1.25, 1.65]) {
@@ -646,14 +693,21 @@ export function dressPostOfficeInterior(g: THREE.Group, w: number, d: number, h:
 export function dressWorkshopInterior(g: THREE.Group, w: number, d: number, h: number, textures: TextureBundle, mats: DressingMats) {
   makeWainscotingAndBeams(g, w, d, h, 'south', '#5a2824', mats);
 
-  // Braided floor rug & entrance mat
+  // Braided floor rug, entrance mat & brick toymaker forge hearth alcove on west side
   const rug = new THREE.Mesh(new THREE.PlaneGeometry(4.6, 2.8), new THREE.MeshStandardMaterial({ map: textures.hearthRug, roughness: 0.92 }));
   rug.rotation.x = -Math.PI / 2;
   rug.position.set(0, 0.115, 0.35);
   const dm = makeDoorMat(textures);
   dm.rotation.y = Math.PI / 2;
   dm.position.set(0, 0.12, d / 2 - 0.95);
-  g.add(rug, dm);
+  const forgeBack = new THREE.Mesh(new THREE.BoxGeometry(0.28, 2.6, 1.45), mats.stoneMat);
+  forgeBack.position.set(-w / 2 + 0.56, 1.38, -2.0);
+  const forgeGlow = new THREE.Mesh(
+    new THREE.BoxGeometry(0.18, 0.55, 0.72),
+    new THREE.MeshStandardMaterial({ color: '#ffae42', emissive: '#e85d1a', emissiveIntensity: 1.9 })
+  );
+  forgeGlow.position.set(-w / 2 + 0.68, 0.56, -2.0);
+  g.add(rug, dm, forgeBack, forgeGlow);
 
   // Framed "TOYMAKER'S LIST" board on north wall above workbench
   const brdFrame = new THREE.Mesh(new THREE.BoxGeometry(2.85, 1.62, 0.08), mats.darkWoodMat);

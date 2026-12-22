@@ -1,18 +1,34 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
+  Armchair,
+  ArrowRight,
+  Award,
   Backpack,
+  Bell,
   BookOpen,
+  Camera,
+  ChevronRight,
   Coffee,
+  DoorOpen,
   Eye,
   Film,
+  Flame,
+  Gift,
+  Globe,
   Hand,
+  Heart,
+  HelpCircle,
+  LogOut,
+  Mail,
   Map as MapIcon,
   Menu,
+  MessageCircle,
   Moon,
   Music,
   Pause,
   PersonStanding,
   Play,
+  Radio,
   RotateCcw,
   Settings,
   Shirt,
@@ -21,7 +37,9 @@ import {
   Snowflake,
   Sparkles,
   Sun,
+  TrainFront,
   Users,
+  VolumeX,
   Wind,
   X,
 } from 'lucide-react';
@@ -32,6 +50,7 @@ import {
   AvatarAppearance,
   CameraMode,
   CameraSettings,
+  CanonicalLocation,
   GiftShopWrapOptions,
   GiftSize,
   HudSnapshot,
@@ -55,7 +74,9 @@ import { DEFAULT_SNOWMAN, GIFT_SIZE_META } from './game/avatarLogic';
 import { loadCameraSettings, saveCameraSettings } from './game/cameraLogic';
 import { EmoteWheel } from './components/EmoteWheel';
 import { GameModals } from './components/GameModals';
+import { MailboxModal, MailboxSessionState } from './components/MailboxModal';
 import { MobileControls } from './components/MobileControls';
+import { CINEMA_FILMS } from './game/builders/cinemaAuditorium';
 
 const AVATAR_KEY = 'evermore.avatar.v1';
 const SNOWMAN_KEY = 'evermore.snowman.v1';
@@ -137,9 +158,11 @@ export default function App() {
     musicVolume: 0.35,
     ambienceVolume: 0.32,
     sfxVolume: 0.55,
+    voiceVolume: 0.85,
     musicEnabled: true,
     ambienceEnabled: true,
     sfxEnabled: true,
+    voiceEnabled: true,
     muted: false,
   });
   const [weather, setWeather] = useState<WeatherMode>('gentle');
@@ -148,6 +171,7 @@ export default function App() {
   const [photos, setPhotos] = useState<PhotoKeepsake[]>(() => loadPhotos());
   const [emoteOpen, setEmoteOpen] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
+  const [menuSection, setMenuSection] = useState<'main' | 'social' | 'settings' | 'other'>('main');
   const [welcomed, setWelcomed] = useState<boolean>(() => {
     try { return localStorage.getItem(WELCOMED_KEY) === '1'; } catch { return false; }
   });
@@ -159,7 +183,54 @@ export default function App() {
   const [quests, setQuests] = useState<QuestState[]>(INITIAL_QUESTS);
   const [collectedIds, setCollectedIds] = useState<string[]>([]);
   const [chatMessages, setChatMessages] = useState<Array<{ id: string; sender: string; text: string; at: number }>>([]);
+  // Kept strictly in React memory (never persisted to localStorage) for account-private mailbox access
+  const [mailboxSession, setMailboxSession] = useState<MailboxSessionState | null>(null);
+  const [unreadMailCount, setUnreadMailCount] = useState(0);
+  const [waypoint, setWaypoint] = useState<CanonicalLocation | null>(null);
   const giftTimersRef = useRef<number[]>([]);
+
+  // Auto-dismiss compact waypoint pin once the player arrives nearby
+  useEffect(() => {
+    if (!waypoint) return;
+    const dist = Math.hypot(waypoint.x - hud.playerX, waypoint.z - hud.playerZ);
+    if (dist < 4.2) {
+      setWaypoint(null);
+      engineRef.current?.showToast(`Arrived at ${waypoint.name}`);
+    }
+  }, [waypoint, hud.playerX, hud.playerZ]);
+
+  // Refresh unread count whenever the mailbox session authenticates or changes
+  useEffect(() => {
+    if (!mailboxSession?.token) {
+      setUnreadMailCount(0);
+      return;
+    }
+    let cancelled = false;
+    const pollUnread = async () => {
+      try {
+        const res = await fetch('/api/mailbox', {
+          headers: { Authorization: `Bearer ${mailboxSession.token}` },
+        });
+        if (res.status === 401 && !cancelled) {
+          setMailboxSession(null);
+          setUnreadMailCount(0);
+          return;
+        }
+        const data = await res.json();
+        if (!cancelled && res.ok && data.ok && typeof data.unreadCount === 'number') {
+          setUnreadMailCount(data.unreadCount);
+        }
+      } catch {
+        // Keep last known count on transient hiccups
+      }
+    };
+    void pollUnread();
+    const timer = window.setInterval(() => void pollUnread(), 30000);
+    return () => {
+      cancelled = true;
+      window.clearInterval(timer);
+    };
+  }, [mailboxSession?.token]);
 
   const completeQuest = useCallback((id: string) => {
     setQuests((prev) =>
@@ -504,8 +575,32 @@ export default function App() {
 
   const getDynamicPromptAction = (item: InteractableDef) => {
     if (item.kind === 'fireplace') return hud.fireplaceLit ? 'Bank Fire' : 'Light Fire';
-    if (item.kind === 'tree_lights') return hud.treeLightsOn ? 'Dim Lights' : 'Turn On Lights';
-    if (item.kind === 'train_board') return hud.trainDoorsOpen ? 'Board Train' : 'Doors Closed';
+    if (item.kind === 'tree_lights') return hud.treeLightsOn ? 'Dim Lights' : 'Light Tree';
+    if (item.kind === 'train_board') return hud.trainDoorsOpen ? 'Board Train' : 'En Route';
+    if (item.kind === 'square_bell') return 'Ring the Bell';
+    if (item.kind === 'postbox' || item.kind === 'post_office') return 'Read Letter';
+    if (item.kind === 'christmas_tree') return 'Open Gift';
+    if (item.kind === 'gift_shop') return 'Wrap Gift';
+    if (item.kind === 'workshop_bench') return 'Craft Gift';
+    if (item.kind === 'cafe_counter') return 'Order Treat';
+    if (item.kind === 'bakery_stall') return 'Browse Treats';
+    if (item.kind === 'radio') return 'Tune Radio';
+    if (item.kind === 'photo_booth') return 'Take Postcard';
+    if (item.kind === 'dance_console') return 'Dance & Music';
+    if (item.kind === 'snowman_spot') return 'Dress Snowman';
+    if (item.kind === 'wish_wall') return 'Pin a Wish';
+    if (item.kind === 'notice_board') return 'Read Notes';
+    if (item.kind === 'wish_machine') return 'Draw Wish';
+    if (item.kind === 'mystery_machine') return 'Turn Crank';
+    if (item.kind === 'book_stand') return 'Read Story';
+    if (item.kind === 'curiosity_stand') return 'Inspect';
+    if (item.kind === 'hearth_room') return 'Join Hearth';
+    if (item.kind === 'conservatory_spot') return 'Rest Here';
+    if (item.kind === 'seat') return 'Sit Down';
+    if (item.kind === 'pet') return `Pet ${item.label.replace(/^Pet\s+/i, '') || 'Friend'}`;
+    if (item.kind === 'santa') return 'Greet Santa';
+    if (item.kind === 'npc') return 'Say Hello';
+    if (item.kind === 'collectible') return 'Collect';
     if (item.kind === 'door' && item.doorId) {
       const isOpen = hud.doorStates?.[item.doorId] ?? true;
       return isOpen ? 'Close Door' : 'Open Door';
@@ -518,9 +613,140 @@ export default function App() {
       if (onTable && !hud.heldItem) return `Pick up ${onTable}`;
       if (!onTable && hud.heldItem) return `Set down ${hud.heldItem.name}`;
       if (onTable) return `Holding ${onTable}`;
-      return 'Empty Table';
+      return 'Set Table';
     }
     return item.promptAction;
+  };
+
+  const getInteractionMeta = (item: InteractableDef): { icon: React.ReactNode; desc: string } => {
+    switch (item.kind) {
+      case 'door': {
+        const isOpen = item.doorId ? (hud.doorStates?.[item.doorId] ?? true) : true;
+        return {
+          icon: <DoorOpen className="h-[18px] w-[18px] text-[#762536]" />,
+          desc: isOpen ? 'Warm candlelight glows inside' : 'Step indoors out of the snowfall',
+        };
+      }
+      case 'cafe_counter':
+      case 'bakery_stall':
+        return {
+          icon: <Coffee className="h-[18px] w-[18px] text-[#762536]" />,
+          desc: 'Hot cocoa, vanilla lattes & pastries',
+        };
+      case 'train_board':
+        return {
+          icon: <TrainFront className="h-[18px] w-[18px] text-[#762536]" />,
+          desc: hud.trainDoorsOpen ? 'Carriage doors are open now' : 'Currently gliding around the village',
+        };
+      case 'postbox':
+      case 'post_office':
+        return {
+          icon: <Mail className="h-[18px] w-[18px] text-[#762536]" />,
+          desc: 'Letters & wrapped keepsakes inside',
+        };
+      case 'square_bell':
+        return {
+          icon: <Bell className="h-[18px] w-[18px] text-[#762536]" />,
+          desc: 'Ring chimes across the snowy square',
+        };
+      case 'gift_shop':
+      case 'workshop_bench':
+      case 'christmas_tree':
+        return {
+          icon: <Gift className="h-[18px] w-[18px] text-[#762536]" />,
+          desc: 'Ornaments, ribbons & festive gifts',
+        };
+      case 'cinema':
+        return {
+          icon: <Film className="h-[18px] w-[18px] text-[#762536]" />,
+          desc: 'Cozy Christmas short films inside',
+        };
+      case 'fireplace':
+        return {
+          icon: <Flame className="h-[18px] w-[18px] text-[#762536]" />,
+          desc: hud.fireplaceLit ? 'Crackling fire warms the parlour' : 'Kindle a warm hearth fire',
+        };
+      case 'hearth_room':
+        return {
+          icon: <Flame className="h-[18px] w-[18px] text-[#254B3A]" />,
+          desc: 'Gather by the shared fireplace',
+        };
+      case 'tree_lights':
+        return {
+          icon: <Sparkles className="h-[18px] w-[18px] text-[#254B3A]" />,
+          desc: hud.treeLightsOn ? 'Golden bulbs glow on the pine' : 'Light up the Grand Memory Tree',
+        };
+      case 'radio':
+        return {
+          icon: <Radio className="h-[18px] w-[18px] text-[#254B3A]" />,
+          desc: 'Vintage carols & crackling vinyl',
+        };
+      case 'dance_console':
+        return {
+          icon: <Music className="h-[18px] w-[18px] text-[#762536]" />,
+          desc: 'Pick a holiday tune & dance',
+        };
+      case 'photo_booth':
+        return {
+          icon: <Camera className="h-[18px] w-[18px] text-[#762536]" />,
+          desc: 'Capture a keepsake village postcard',
+        };
+      case 'seat':
+      case 'conservatory_spot':
+        return {
+          icon: <Armchair className="h-[18px] w-[18px] text-[#254B3A]" />,
+          desc: 'Take a cozy pause & watch the snow',
+        };
+      case 'table_place':
+        return {
+          icon: <Coffee className="h-[18px] w-[18px] text-[#762536]" />,
+          desc: hud.heldItem ? 'Set down or swap your held treat' : 'Check the café table setting',
+        };
+      case 'pet':
+        return {
+          icon: <Heart className="h-[18px] w-[18px] text-[#762536]" />,
+          desc: 'Give a gentle pat to your friend',
+        };
+      case 'npc':
+      case 'santa':
+        return {
+          icon: <MessageCircle className="h-[18px] w-[18px] text-[#254B3A]" />,
+          desc: 'Hear a warm holiday greeting',
+        };
+      case 'snowman_spot':
+        return {
+          icon: <Snowflake className="h-[18px] w-[18px] text-[#254B3A]" />,
+          desc: 'Style scarves, hats & carrot nose',
+        };
+      case 'book_stand':
+        return {
+          icon: <BookOpen className="h-[18px] w-[18px] text-[#762536]" />,
+          desc: 'Browse illustrated winter stories',
+        };
+      case 'wish_wall':
+      case 'notice_board':
+      case 'wish_machine':
+        return {
+          icon: <Sparkles className="h-[18px] w-[18px] text-[#762536]" />,
+          desc: 'Village notes & New Year wishes',
+        };
+      case 'mystery_machine':
+      case 'curiosity_stand':
+        return {
+          icon: <Gift className="h-[18px] w-[18px] text-[#254B3A]" />,
+          desc: 'Discover tiny seasonal treasures',
+        };
+      case 'collectible':
+        return {
+          icon: <Snowflake className="h-[18px] w-[18px] text-[#254B3A]" />,
+          desc: 'Add to your Evermore collection',
+        };
+      default:
+        return {
+          icon: <Hand className="h-[18px] w-[18px] text-[#762536]" />,
+          desc: item.promptAction,
+        };
+    }
   };
 
   return (
@@ -533,54 +759,103 @@ export default function App() {
         <div
           className="pointer-events-none fixed inset-0 z-20 flex h-[100dvh] flex-col items-center justify-between px-5 sm:px-8"
           style={{
-            paddingTop: 'max(1rem, env(safe-area-inset-top))',
-            paddingBottom: 'max(1rem, env(safe-area-inset-bottom))',
+            paddingTop: 'max(0.65rem, env(safe-area-inset-top))',
+            paddingBottom: 'max(0.9rem, env(safe-area-inset-bottom))',
             background:
-              'radial-gradient(ellipse 68% 62% at 50% 52%, transparent 52%, rgba(7, 11, 20, 0.42) 100%)',
+              'radial-gradient(ellipse 70% 64% at 50% 54%, transparent 50%, rgba(8, 7, 12, 0.36) 100%)',
           }}
         >
+          {/* Top-Left Ornate Burgundy & Gold Music Toggle Orb */}
+          <button
+            type="button"
+            aria-label={(audioSettings.musicEnabled ?? true) ? 'Mute background music' : 'Play background music'}
+            aria-pressed={audioSettings.musicEnabled ?? true}
+            onClick={() => handleUpdateAudio({ ...audioSettings, musicEnabled: !(audioSettings.musicEnabled ?? true) })}
+            className="evermore-icon-orb pointer-events-auto fixed top-4 left-4 z-30 flex h-11 w-11 items-center justify-center rounded-full sm:top-5 sm:left-5"
+          >
+            {(audioSettings.musicEnabled ?? true) ? (
+              <Music className="h-4.5 w-4.5" strokeWidth={1.8} />
+            ) : (
+              <VolumeX className="h-4.5 w-4.5 opacity-80" strokeWidth={1.8} />
+            )}
+          </button>
+
+          {/* Ornate Gold Starburst Filigree Header */}
           <header className="flex flex-col items-center text-center">
-            <div className="mb-1 flex items-center gap-3 text-[#d9ba82]/80" aria-hidden="true">
-              <span className="h-px w-8 bg-gradient-to-r from-transparent to-[#d9ba82]/75 sm:w-12" />
-              <span className="text-[11px] leading-none">✦</span>
-              <span className="h-px w-8 bg-gradient-to-l from-transparent to-[#d9ba82]/75 sm:w-12" />
+            <div className="mb-1 flex items-center gap-2.5 text-[#eed091]" aria-hidden="true">
+              <span className="h-px w-16 bg-gradient-to-r from-transparent via-[#d8b16a]/85 to-[#f5deab] sm:w-28" />
+              <svg viewBox="0 0 36 36" className="h-7 w-7 drop-shadow-[0_0_10px_rgba(245,212,135,0.65)] sm:h-8 sm:w-8">
+                <path
+                  d="M18 1 L20.4 13.4 L32 8 L22.6 15.6 L35 18 L22.6 20.4 L32 28 L20.4 22.6 L18 35 L15.6 22.6 L4 28 L13.4 20.4 L1 18 L13.4 15.6 L4 8 L15.6 13.4 Z"
+                  fill="#fae6b4"
+                />
+              </svg>
+              <span className="h-px w-16 bg-gradient-to-l from-transparent via-[#d8b16a]/85 to-[#f5deab] sm:w-28" />
             </div>
-            <h1 className="evermore-title-champagne font-display text-4xl font-semibold leading-none tracking-[0.22em] sm:text-5xl md:text-6xl">
+            <h1 className="evermore-title-champagne font-display text-4xl font-semibold leading-[0.94] tracking-[0.22em] sm:text-5xl md:text-[3.5rem]">
               EVERMORE
             </h1>
             <p
-              className="mt-1.5 text-xs italic tracking-[0.06em] text-[#eadbc0] sm:text-[13px] md:text-sm"
-              style={{ textShadow: '0 2px 14px rgba(5, 9, 18, 0.92)' }}
+              className="mt-1.5 flex items-center gap-2 font-display text-base italic tracking-[0.06em] text-[#f3e5cb] sm:text-lg"
+              style={{ textShadow: '0 2px 14px rgba(5, 8, 16, 0.94)' }}
             >
-              A Little World of Christmas Magic
+              <span className="h-px w-5 bg-[#e2c280]/75" aria-hidden="true" />
+              <span>A Little World of Christmas Magic</span>
+              <span className="h-px w-5 bg-[#e2c280]/75" aria-hidden="true" />
             </p>
           </header>
 
-          <div className="pointer-events-auto flex flex-col items-center gap-2">
-            <div className="flex flex-wrap items-center justify-center gap-2.5 sm:gap-3.5">
-              <button
-                type="button"
-                data-start="true"
-                onClick={() => engineRef.current?.enterVillage()}
-                className="evermore-btn-burgundy min-h-[46px] rounded-md px-8 py-2.5 font-display text-xl font-semibold tracking-[0.09em] text-[#faf2e3] sm:px-9 sm:py-3"
-              >
-                Enter Evermore
-              </button>
+          {/* Bottom Ornate Burgundy/Gold Primary CTA + Dark Espresso Secondary Action */}
+          <div className="pointer-events-auto flex flex-col items-center gap-2.5">
+            <div className="flex flex-wrap items-center justify-center gap-3 sm:gap-5">
+              <div className="flex items-center">
+                <span className="hidden text-[#e6c37a] drop-shadow-[0_0_8px_rgba(232,192,110,0.45)] sm:inline" aria-hidden="true">
+                  <svg viewBox="0 0 18 24" className="h-6 w-4 -mr-1">
+                    <path d="M18 12 L10 6 L6 12 L10 18 Z M6 12 L1 12" fill="none" stroke="currentColor" strokeWidth="1.4" />
+                    <circle cx="10" cy="12" r="1.6" fill="currentColor" />
+                  </svg>
+                </span>
+                <button
+                  type="button"
+                  data-start="true"
+                  onClick={() => engineRef.current?.enterVillage()}
+                  className="evermore-btn-burgundy evermore-ornate-pill flex min-h-[48px] items-center gap-3 rounded-full px-9 py-2.5 font-display text-[22px] font-semibold tracking-[0.06em] whitespace-nowrap shrink-0 sm:px-11 sm:py-3"
+                >
+                  <span>Enter Evermore</span>
+                  <ArrowRight className="h-4.5 w-4.5 text-[#f4dcaa]" strokeWidth={1.9} />
+                </button>
+                <span className="hidden text-[#e6c37a] drop-shadow-[0_0_8px_rgba(232,192,110,0.45)] sm:inline" aria-hidden="true">
+                  <svg viewBox="0 0 18 24" className="h-6 w-4 -ml-1">
+                    <path d="M0 12 L8 6 L12 12 L8 18 Z M12 12 L17 12" fill="none" stroke="currentColor" strokeWidth="1.4" />
+                    <circle cx="8" cy="12" r="1.6" fill="currentColor" />
+                  </svg>
+                </span>
+              </div>
+
               <button
                 type="button"
                 onClick={() => engineRef.current?.shakeGlobe()}
-                className="evermore-btn-gold-ghost flex min-h-[40px] items-center gap-1.5 rounded-md px-4 py-2 text-xs font-medium tracking-[0.04em] sm:text-[13px]"
+                className="evermore-btn-gold-ghost evermore-ornate-pill flex min-h-[42px] items-center gap-2 rounded-full px-5 py-2 font-display text-base font-medium tracking-[0.04em] whitespace-nowrap shrink-0"
               >
-                <Sparkles className="h-3.5 w-3.5 text-[#e4c078]" />
+                <Globe className="h-4 w-4 text-[#e9c882]" strokeWidth={1.7} />
                 <span>Shake Globe</span>
               </button>
             </div>
-            <p
-              className="text-center text-[11px] tracking-[0.03em] text-[#d8ccb5]/90 sm:text-xs"
-              style={{ textShadow: '0 2px 10px rgba(5, 9, 18, 0.96)' }}
-            >
-              Drag to inspect · Scroll to zoom · Press {keyLabel} inside to switch FPP / TPP
-            </p>
+
+            {/* Delicate Gold Snowflake Divider Rule */}
+            <div className="flex flex-col items-center gap-1">
+              <div className="flex items-center gap-3 text-[#e8c67e]" aria-hidden="true">
+                <span className="h-px w-16 bg-gradient-to-r from-transparent to-[#d6ae66]/80 sm:w-28" />
+                <Snowflake className="h-4 w-4 opacity-95 drop-shadow-[0_0_6px_rgba(240,204,132,0.6)]" strokeWidth={1.6} />
+                <span className="h-px w-16 bg-gradient-to-l from-transparent to-[#d6ae66]/80 sm:w-28" />
+              </div>
+              <p
+                className="text-center text-[11px] tracking-[0.04em] text-[#dfd1b8]/85"
+                style={{ textShadow: '0 2px 10px rgba(5, 8, 16, 0.96)' }}
+              >
+                Drag to inspect · Scroll to zoom · Press {keyLabel} inside to switch FPP / TPP
+              </p>
+            </div>
           </div>
         </div>
       )}
@@ -588,28 +863,39 @@ export default function App() {
       {/* ACTIVE GAMEPLAY MINIMAL HUD */}
       {hud.stage === 'playing' && (
         <div className="pointer-events-none fixed inset-0 z-20">
-          {/* Responsive Top HUD Bar (zero overlap on desktop & 390px mobile!) */}
-          <div className="absolute top-3 right-3 left-3 flex items-start justify-between gap-2 md:top-4 md:right-4 md:left-4">
-            {/* Top-Left Location & Snowflakes */}
+          {/* Responsive Top HUD Bar (safe-area aware, zero overlap from 320px phones to desktop) */}
+          <div
+            className="absolute flex items-center justify-between gap-2"
+            style={{
+              top: 'max(10px, env(safe-area-inset-top))',
+              left: 'max(12px, env(safe-area-inset-left))',
+              right: 'max(12px, env(safe-area-inset-right))',
+            }}
+          >
+            {/* Top-Left Compact Frosted-Parchment Location Panel */}
             <div
-              className="min-w-0 max-w-[54vw] rounded-md px-3 py-1.5 md:max-w-none md:px-3.5 md:py-2"
-              style={{
-                background: 'rgba(18, 25, 38, 0.78)',
-                border: '1px solid rgba(201, 157, 90, 0.36)',
-              }}
+              data-testid="hud-location-pill"
+              className="evermore-hud-glass-parchment relative min-w-0 flex-1 overflow-hidden rounded-2xl px-3 py-1.5 lg:flex-initial lg:rounded-lg lg:px-3.5 lg:py-2"
+              style={{ maxWidth: 'min(260px, 100%)' }}
             >
-              <div className="truncate font-display text-base font-semibold leading-tight text-[#f4ead6] md:text-lg">{hud.zoneName}</div>
-              <div className="mt-0.5 flex items-center gap-1.5 text-[11px] text-[#d5c3a4] tabular-nums">
-                <span className="flex items-center gap-1"><Snowflake className="h-3 w-3 text-[#c99d5a]" /> {hud.snowflakes}</span>
-                <span aria-hidden="true">·</span>
-                <span>{hud.collectedCount}/{hud.totalCollectibles}</span>
-                <span className="hidden sm:inline" aria-hidden="true">·</span>
-                <span className="hidden sm:inline">{hud.onlineCount} online</span>
+              <HollyCornerAccent className="pointer-events-none absolute -top-0.5 -left-0.5 h-4 w-4 opacity-90" />
+              <div className="truncate pl-1.5 font-display text-[15px] font-semibold leading-tight text-[#762536] sm:text-base lg:text-lg">
+                {hud.zoneName}
+              </div>
+              <div className="mt-0.5 flex items-center gap-1.5 pl-1.5 text-[10px] font-semibold leading-none text-[#254B3A] tabular-nums sm:text-[11px]">
+                <span className="flex items-center gap-1 whitespace-nowrap">
+                  <Snowflake className="h-3 w-3 shrink-0 text-[#C6A15B]" strokeWidth={2.2} />
+                  <span>{hud.snowflakes}</span>
+                </span>
+                <span aria-hidden="true" className="text-[#C6A15B]">·</span>
+                <span className="whitespace-nowrap text-[#4A3429]">{hud.collectedCount}/{hud.totalCollectibles}</span>
+                <span className="hidden sm:inline text-[#C6A15B]" aria-hidden="true">·</span>
+                <span className="hidden sm:inline whitespace-nowrap text-[#4A3429]">{hud.onlineCount} online</span>
               </div>
             </div>
 
-            {/* Top-Right Responsive Navigation: Desktop Labeled Bar + Mobile/Tablet Quick Pills & Full Feature Drawer */}
-            <div className="pointer-events-auto flex items-center justify-end gap-1.5">
+            {/* Top-Right Responsive Navigation: Desktop Labeled Bar + Mobile Equal-Height 3-Control Bar */}
+            <div className="pointer-events-auto flex shrink-0 items-center justify-end gap-1.5">
               {/* Desktop Simplified 6-Control Bar */}
               <div className="hidden items-center gap-1.5 lg:flex">
                 <button
@@ -617,11 +903,11 @@ export default function App() {
                   data-testid="camera-toggle-btn"
                   aria-label={`Switch perspective (${hud.cameraMode === 'FPP' ? 'First-Person' : 'Third-Person'})`}
                   onClick={(e) => { e.currentTarget.blur(); engineRef.current?.togglePerspective(); }}
-                  className="flex h-9 items-center gap-1.5 rounded-md px-3 text-xs font-semibold tracking-wide transition-colors"
+                  className="flex h-9 items-center gap-1.5 rounded-md px-3 text-xs font-semibold tracking-wide transition-colors whitespace-nowrap shrink-0"
                   style={{
-                    background: hud.cameraMode === 'FPP' ? 'rgba(104, 29, 42, 0.92)' : 'rgba(24, 59, 50, 0.92)',
-                    color: '#f7eedf',
-                    border: '1px solid rgba(201, 157, 90, 0.6)',
+                    background: hud.cameraMode === 'FPP' ? '#762536' : '#254B3A',
+                    color: '#F9F8F3',
+                    border: '1px solid #C6A15B',
                   }}
                 >
                   {hud.cameraMode === 'FPP' ? <Eye className="h-3.5 w-3.5" /> : <PersonStanding className="h-3.5 w-3.5" />}
@@ -637,7 +923,7 @@ export default function App() {
                 <HudLabelBtn label="Wardrobe" title="Wardrobe & Clothing" onClick={() => { setMenuOpen(false); openModal('wardrobe'); }}>
                   <Shirt className="h-3.5 w-3.5" />
                 </HudLabelBtn>
-                <HudLabelBtn label="Menu" title="Journal, Satchel, Memory Tree, Radio & More" active={menuOpen} onClick={() => { setEmoteOpen(false); setMenuOpen((prev) => !prev); }}>
+                <HudLabelBtn label={unreadMailCount > 0 ? `Menu (${unreadMailCount})` : 'Menu'} title="Post Office, Journal, Satchel, Memory Tree, Radio & More" active={menuOpen} onClick={() => { setEmoteOpen(false); setMenuOpen((prev) => !prev); }}>
                   {menuOpen ? <X className="h-3.5 w-3.5" /> : <Menu className="h-3.5 w-3.5" />}
                 </HudLabelBtn>
                 <HudLabelBtn label="Settings" title="World Atmosphere, Audio & Camera Settings" onClick={() => { setMenuOpen(false); openModal('settings'); }}>
@@ -645,140 +931,335 @@ export default function App() {
                 </HudLabelBtn>
               </div>
 
-              {/* Mobile & Tablet Clean 3-Control Quick Bar */}
-              <div className="flex items-center gap-1 lg:hidden">
+              {/* Mobile & Tablet Uniform 44px 3-Control Quick Bar: TPP/FPP | MAP | MENU */}
+              <div className="flex items-center gap-1.5 lg:hidden" data-testid="mobile-top-controls">
                 <button
                   type="button"
+                  data-testid="mobile-camera-toggle"
                   aria-label={`Switch perspective (${hud.cameraMode === 'FPP' ? 'First-Person' : 'Third-Person'})`}
                   onClick={(e) => { e.currentTarget.blur(); engineRef.current?.togglePerspective(); }}
-                  className="flex h-10 items-center gap-1 rounded-md px-2.5 text-[11px] font-semibold text-[#f7eedf]"
+                  className="flex h-11 min-w-[60px] items-center justify-center gap-1 rounded-xl px-2.5 text-[11px] font-bold tracking-wide shadow-md transition-transform duration-150 active:scale-95 whitespace-nowrap shrink-0"
                   style={{
-                    background: hud.cameraMode === 'FPP' ? 'rgba(104, 29, 42, 0.92)' : 'rgba(24, 59, 50, 0.92)',
-                    border: '1px solid rgba(201, 157, 90, 0.55)',
+                    background: hud.cameraMode === 'FPP'
+                      ? 'linear-gradient(160deg, #88293C 0%, #641B29 100%)'
+                      : 'linear-gradient(160deg, #2D5A46 0%, #1E3E30 100%)',
+                    color: '#F9F8F3',
+                    border: '1.5px solid #C6A15B',
+                    boxShadow: '0 4px 12px rgba(24, 15, 11, 0.28), inset 0 1px 0 rgba(255, 248, 234, 0.22)',
                   }}
                 >
-                  {hud.cameraMode === 'FPP' ? <Eye className="h-3.5 w-3.5" /> : <PersonStanding className="h-3.5 w-3.5" />}
+                  {hud.cameraMode === 'FPP' ? <Eye className="h-3.5 w-3.5 shrink-0" /> : <PersonStanding className="h-3.5 w-3.5 shrink-0" />}
                   <span>{hud.cameraMode}</span>
                 </button>
                 <button
                   type="button"
+                  data-testid="mobile-map-btn"
                   aria-label="Open Village Map"
                   onClick={(e) => { e.currentTarget.blur(); setMenuOpen(false); openModal('map'); }}
-                  className="flex h-10 items-center gap-1 rounded-md px-2.5 text-[11px] font-semibold text-[#f1e8d9]"
-                  style={{ background: 'rgba(18, 25, 38, 0.84)', border: '1px solid rgba(201, 157, 90, 0.4)' }}
+                  className="evermore-hud-glass-parchment flex h-11 min-w-[60px] items-center justify-center gap-1 rounded-xl px-2.5 text-[11px] font-bold tracking-wide transition-transform duration-150 active:scale-95 whitespace-nowrap shrink-0"
                 >
-                  <MapIcon className="h-3.5 w-3.5 text-[#e8c47a]" />
-                  <span className="hidden sm:inline">Map</span>
+                  <MapIcon className="h-3.5 w-3.5 shrink-0 text-[#762536]" />
+                  <span>Map</span>
                 </button>
                 <button
                   type="button"
+                  data-testid="mobile-menu-btn"
                   aria-label="Open full feature menu"
                   aria-expanded={menuOpen}
                   onClick={(e) => { e.currentTarget.blur(); setEmoteOpen(false); setMenuOpen((prev) => !prev); }}
-                  className="flex h-10 items-center gap-1 rounded-md px-3 text-[11px] font-semibold text-[#f7eedf]"
+                  className="relative flex h-11 min-w-[64px] items-center justify-center gap-1 rounded-xl px-2.5 text-[11px] font-bold tracking-wide shadow-md transition-transform duration-150 active:scale-95 whitespace-nowrap shrink-0"
                   style={{
-                    background: menuOpen ? 'rgba(104, 29, 42, 0.92)' : 'rgba(18, 25, 38, 0.88)',
-                    border: '1px solid rgba(201, 157, 90, 0.55)',
+                    background: menuOpen
+                      ? 'linear-gradient(160deg, #88293C 0%, #641B29 100%)'
+                      : 'linear-gradient(155deg, rgba(249, 248, 243, 0.93) 0%, rgba(244, 232, 208, 0.90) 100%)',
+                    color: menuOpen ? '#F9F8F3' : '#762536',
+                    border: '1.5px solid #C6A15B',
+                    boxShadow: '0 4px 12px rgba(24, 15, 11, 0.28), inset 0 1px 0 rgba(255, 250, 240, 0.65)',
                   }}
                 >
-                  {menuOpen ? <X className="h-4 w-4" /> : <Menu className="h-4 w-4" />}
+                  {menuOpen ? <X className="h-3.5 w-3.5 shrink-0" /> : <Menu className="h-3.5 w-3.5 shrink-0" />}
                   <span>Menu</span>
+                  {unreadMailCount > 0 && (
+                    <span
+                      className="flex h-4 min-w-[16px] items-center justify-center rounded-full bg-[#762536] px-1 text-[9px] font-bold text-[#F9F8F3]"
+                      style={{ border: '1px solid #C6A15B' }}
+                    >
+                      {unreadMailCount}
+                    </span>
+                  )}
                 </button>
               </div>
             </div>
           </div>
 
-          {/* Unified Full Feature Parity Drawer (Desktop + Mobile/Tablet — zero hidden or lost features!) */}
+          {/* Compact On-Screen Waypoint Compass Pill (walk to destinations without reopening full map) */}
+          {waypoint && !modal && !menuOpen && (() => {
+            const dx = waypoint.x - hud.playerX;
+            const dz = waypoint.z - hud.playerZ;
+            const dist = Math.round(Math.hypot(dx, dz));
+            const targetAngle = Math.atan2(-dx, -dz);
+            const relDeg = ((hud.playerYaw - targetAngle) * 180) / Math.PI;
+            return (
+              <div
+                data-testid="waypoint-compass-pill"
+                className="evermore-hud-glass-parchment pointer-events-auto absolute flex items-center gap-2 rounded-full px-3 py-1.5 text-[11px] font-semibold text-[#254B3A]"
+                style={{
+                  top: 'calc(max(10px, env(safe-area-inset-top)) + 60px)',
+                  left: 'max(12px, env(safe-area-inset-left))',
+                  maxWidth: 'min(260px, 78vw)',
+                }}
+              >
+                <span
+                  className="inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-[#762536] text-[11px] font-bold text-[#F6D587]"
+                  style={{ transform: `rotate(${relDeg.toFixed(0)}deg)` }}
+                  aria-hidden="true"
+                >
+                  ↑
+                </span>
+                <span className="truncate font-display text-[14px] font-semibold text-[#762536]">
+                  {waypoint.name}
+                </span>
+                <span className="shrink-0 tabular-nums text-[10px] font-bold text-[#254B3A]">
+                  {dist}m
+                </span>
+                <button
+                  type="button"
+                  aria-label="Clear waypoint"
+                  onClick={() => setWaypoint(null)}
+                  className="flex h-4 w-4 shrink-0 items-center justify-center rounded-full text-[#762536]/80 hover:bg-black/10 hover:text-[#762536]"
+                >
+                  <X className="h-3 w-3" />
+                </button>
+              </div>
+            );
+          })()}
+
+          {/* Categorized Storybook Parchment Drawer (Desktop + Mobile/Tablet — zero backdrop blur, one section visible at a time) */}
           {menuOpen && !modal && (
             <div
-              className="pointer-events-auto fixed inset-0 z-40 flex items-start justify-end p-3 pt-16"
-              style={{ background: 'rgba(8, 12, 22, 0.52)' }}
+              className="pointer-events-auto fixed inset-0 z-40 flex items-end justify-center p-2 sm:items-start sm:justify-end sm:p-3 sm:pt-16"
+              style={{ background: 'rgba(18, 22, 30, 0.54)' }}
               onClick={() => setMenuOpen(false)}
             >
               <div
-                className="evermore-dark-panel max-h-[calc(100dvh-5.5rem)] w-full max-w-[340px] overflow-y-auto rounded-lg p-3.5 shadow-2xl"
-                style={{ border: '1px solid rgba(201, 157, 90, 0.55)' }}
+                className="flex max-h-[82dvh] w-full max-w-[360px] flex-col overflow-hidden rounded-xl shadow-2xl sm:max-h-[calc(100dvh-5.5rem)]"
+                style={{
+                  background: '#F4E8D0',
+                  color: '#2B1D17',
+                  border: '2px solid #C6A15B',
+                }}
                 onClick={(e) => e.stopPropagation()}
                 role="dialog"
                 aria-label="Evermore Menu"
               >
-                <div className="mb-2.5 flex items-center justify-between border-b border-[#c99d5a]/25 pb-2">
+                {/* Header */}
+                <div
+                  className="flex items-center justify-between px-4 py-3"
+                  style={{ background: '#762536', borderBottom: '1px solid #C6A15B' }}
+                >
                   <div>
-                    <div className="font-display text-lg font-semibold text-[#f5ecd9]">Evermore Menu</div>
-                    <div className="text-[11px] text-[#d5c3a4]">{hud.zoneName} · {hud.onlineCount} online</div>
+                    <div className="font-display text-lg font-semibold leading-tight text-[#F9F8F3]">Evermore</div>
+                    <div className="text-[11px] text-[#F4E8D0]/85">
+                      {hud.zoneName} · {hud.onlineCount} online
+                    </div>
                   </div>
                   <button
                     type="button"
                     aria-label="Close menu"
                     onClick={() => setMenuOpen(false)}
-                    className="flex h-10 w-10 items-center justify-center rounded-md text-[#f1e8d9] hover:bg-white/10"
+                    className="flex h-11 w-11 items-center justify-center rounded-lg text-[#F9F8F3] transition hover:bg-white/10"
                   >
-                    <X className="h-4 w-4" />
+                    <X className="h-5 w-5" />
                   </button>
                 </div>
 
-                <div className="grid grid-cols-2 gap-2">
-                  <DrawerBtn icon={<MapIcon className="h-4 w-4 text-[#e8c47a]" />} label="Village Map" onClick={() => { setMenuOpen(false); openModal('map'); }} />
-                  <DrawerBtn icon={<Shirt className="h-4 w-4 text-[#e8c47a]" />} label="Wardrobe" onClick={() => { setMenuOpen(false); openModal('wardrobe'); }} />
-                  <DrawerBtn icon={<Smile className="h-4 w-4 text-[#e8c47a]" />} label="Emotes & Dance" onClick={() => { setMenuOpen(false); setEmoteOpen(true); }} />
-                  <DrawerBtn icon={<Backpack className="h-4 w-4 text-[#e8c47a]" />} label="Satchel / Inventory" onClick={() => { setMenuOpen(false); openModal('inventory'); }} />
-                  <DrawerBtn icon={<BookOpen className="h-4 w-4 text-[#e8c47a]" />} label="Journal" onClick={() => { setMenuOpen(false); openModal('journal'); }} />
-                  <DrawerBtn icon={<Sparkles className="h-4 w-4 text-[#e8c47a]" />} label="Memory Tree" onClick={() => { setMenuOpen(false); openModal('treeGift'); }} />
-                  <DrawerBtn icon={<Music className="h-4 w-4 text-[#e8c47a]" />} label="Radio Room" onClick={() => { setMenuOpen(false); openModal('radio'); }} />
-                  <DrawerBtn
-                    icon={<Film className="h-4 w-4 text-[#e8c47a]" />}
-                    label={hud.insideCinema ? 'Leave Cinema' : '3D Cinema'}
-                    active={Boolean(hud.insideCinema)}
-                    onClick={() => {
-                      setMenuOpen(false);
-                      if (hud.insideCinema) engineRef.current?.leaveCinema();
-                      else engineRef.current?.enterCinema();
-                    }}
-                  />
-                  <DrawerBtn icon={<Users className="h-4 w-4 text-[#e8c47a]" />} label="Hearth Room" onClick={() => { setMenuOpen(false); openModal('hearthRoom'); }} />
-                  <DrawerBtn icon={<Settings className="h-4 w-4 text-[#e8c47a]" />} label="Settings" onClick={() => { setMenuOpen(false); openModal('settings'); }} />
-                  <DrawerBtn
-                    icon={hud.cameraMode === 'FPP' ? <Eye className="h-4 w-4 text-[#e8c47a]" /> : <PersonStanding className="h-4 w-4 text-[#e8c47a]" />}
-                    label={`View: ${hud.cameraMode}`}
-                    onClick={() => { engineRef.current?.togglePerspective(); }}
-                  />
-                  <DrawerBtn
-                    icon={(hud.timeOfDay ?? 'night') === 'night' ? <Sun className="h-4 w-4 text-[#f0c975]" /> : <Moon className="h-4 w-4 text-[#cfe0ff]" />}
-                    label={(hud.timeOfDay ?? 'night') === 'night' ? 'Switch to Day' : 'Switch to Night'}
-                    onClick={() => { engineRef.current?.toggleTimeOfDay(); }}
-                  />
-                  <DrawerBtn
-                    icon={<Music className={`h-4 w-4 ${(audioSettings.musicEnabled ?? true) ? 'text-[#e8c47a]' : 'opacity-40'}`} />}
-                    label={(audioSettings.musicEnabled ?? true) ? 'Music: On' : 'Music: Off'}
-                    active={audioSettings.musicEnabled ?? true}
-                    onClick={() => handleUpdateAudio({ ...audioSettings, musicEnabled: !(audioSettings.musicEnabled ?? true) })}
-                  />
-                  <DrawerBtn
-                    icon={<Wind className={`h-4 w-4 ${(audioSettings.ambienceEnabled ?? true) ? 'text-[#e8c47a]' : 'opacity-40'}`} />}
-                    label={(audioSettings.ambienceEnabled ?? true) ? 'Ambience: On' : 'Ambience: Off'}
-                    active={audioSettings.ambienceEnabled ?? true}
-                    onClick={() => handleUpdateAudio({ ...audioSettings, ambienceEnabled: !(audioSettings.ambienceEnabled ?? true) })}
-                  />
+                {/* Single-row Category Tabs — strictly shows ONE category at a time */}
+                <div
+                  className="grid grid-cols-4 gap-1 p-2"
+                  style={{ background: '#F9F8F3', borderBottom: '1px solid rgba(198, 161, 91, 0.45)' }}
+                  role="tablist"
+                  aria-label="Menu categories"
+                >
+                  {(
+                    [
+                      { id: 'main', label: 'Main Menu' },
+                      { id: 'social', label: unreadMailCount > 0 ? `Social (${unreadMailCount})` : 'Social' },
+                      { id: 'settings', label: 'Settings' },
+                      { id: 'other', label: 'Other' },
+                    ] as const
+                  ).map((tab) => {
+                    const active = menuSection === tab.id;
+                    return (
+                      <button
+                        key={tab.id}
+                        type="button"
+                        role="tab"
+                        aria-selected={active}
+                        onClick={() => setMenuSection(tab.id)}
+                        className="min-h-[44px] rounded-lg px-1.5 py-2 text-[11px] font-semibold leading-tight transition"
+                        style={{
+                          background: active ? '#254B3A' : 'transparent',
+                          color: active ? '#F9F8F3' : '#3B2820',
+                          border: active ? '1px solid #C6A15B' : '1px solid transparent',
+                        }}
+                      >
+                        {tab.label}
+                      </button>
+                    );
+                  })}
                 </div>
 
-                <div className="mt-3 border-t border-[#c99d5a]/25 pt-2.5">
-                  <div className="mb-1.5 text-[10px] font-semibold uppercase tracking-widest text-[#d5c3a4]">Snow Weather</div>
-                  <div className="grid grid-cols-2 gap-1.5 sm:grid-cols-4">
-                    {(['clear', 'gentle', 'heavy', 'blizzard'] as WeatherMode[]).map((w) => (
-                      <button
-                        key={w}
-                        type="button"
-                        onClick={() => handleUpdateWeather(w)}
-                        className={`min-h-[40px] rounded-md border px-2 text-xs font-semibold capitalize transition ${
-                          weather === w
-                            ? 'border-[#e8c47a] bg-[#681d2a] text-[#f7eedf]'
-                            : 'border-white/15 bg-white/5 text-[#e5d9c3] hover:bg-white/10'
-                        }`}
-                      >
-                        {w}
-                      </button>
-                    ))}
-                  </div>
+                {/* Active Category Body (Scrollable for compact landscape phones) */}
+                <div className="flex-1 space-y-2 overflow-y-auto p-3">
+                  {menuSection === 'main' && (
+                    <>
+                      <DrawerBtn icon={<Play className="h-4 w-4" />} label="Resume Game" accent="green" onClick={() => setMenuOpen(false)} />
+                      <DrawerBtn icon={<MapIcon className="h-4 w-4" />} label="Village Map" onClick={() => { setMenuOpen(false); openModal('map'); }} />
+                      <DrawerBtn icon={<Shirt className="h-4 w-4" />} label="Character" onClick={() => { setMenuOpen(false); openModal('wardrobe'); }} />
+                      <DrawerBtn icon={<Backpack className="h-4 w-4" />} label="Inventory" onClick={() => { setMenuOpen(false); openModal('inventory'); }} />
+                      <DrawerBtn icon={<BookOpen className="h-4 w-4" />} label="Quests" onClick={() => { setMenuOpen(false); openModal('journal'); }} />
+                      <div className="my-1 border-t border-[#C6A15B]/45 pt-2">
+                        <div className="mb-1.5 px-1 text-[10px] font-semibold uppercase tracking-widest text-[#6B4E3F]">Village Attractions</div>
+                        <div className="space-y-1.5">
+                          <DrawerBtn icon={<Sparkles className="h-4 w-4" />} label="Memory Tree" onClick={() => { setMenuOpen(false); openModal('treeGift'); }} />
+                          <DrawerBtn icon={<Music className="h-4 w-4" />} label="Radio Room" onClick={() => { setMenuOpen(false); openModal('radio'); }} />
+                          <DrawerBtn
+                            icon={<Film className="h-4 w-4" />}
+                            label={hud.insideCinema ? 'Leave 3D Cinema' : '3D Cinema'}
+                            active={Boolean(hud.insideCinema)}
+                            onClick={() => {
+                              setMenuOpen(false);
+                              if (hud.insideCinema) engineRef.current?.leaveCinema();
+                              else engineRef.current?.enterCinema();
+                            }}
+                          />
+                        </div>
+                      </div>
+                    </>
+                  )}
+
+                  {menuSection === 'social' && (
+                    <>
+                      <DrawerBtn icon={<Users className="h-4 w-4" />} label="Friends" onClick={() => { setMenuOpen(false); openModal('hearthRoom'); }} />
+                      <DrawerBtn icon={<Smile className="h-4 w-4" />} label="NPC Interactions" onClick={() => { setMenuOpen(false); setEmoteOpen(true); }} />
+                      <DrawerBtn
+                        icon={<Mail className="h-4 w-4" />}
+                        label={unreadMailCount > 0 ? `Post Office (${unreadMailCount})` : 'Post Office'}
+                        accent={unreadMailCount > 0 ? 'crimson' : undefined}
+                        onClick={() => { setMenuOpen(false); openModal('mailbox'); }}
+                      />
+                    </>
+                  )}
+
+                  {menuSection === 'settings' && (
+                    <div className="space-y-2.5">
+                      <div className="rounded-lg border border-[#C6A15B]/55 bg-[#F9F8F3] p-2.5">
+                        <div className="mb-2 text-[10px] font-semibold uppercase tracking-widest text-[#762536]">Audio</div>
+                        <div className="grid grid-cols-3 gap-1.5">
+                          <button
+                            type="button"
+                            onClick={() => handleUpdateAudio({ ...audioSettings, musicEnabled: !(audioSettings.musicEnabled ?? true) })}
+                            className="flex min-h-[44px] flex-col items-center justify-center rounded-md border px-2 py-1 text-[11px] font-semibold transition"
+                            style={{
+                              background: (audioSettings.musicEnabled ?? true) ? '#254B3A' : '#F4E8D0',
+                              color: (audioSettings.musicEnabled ?? true) ? '#F9F8F3' : '#5C4030',
+                              borderColor: '#C6A15B',
+                            }}
+                          >
+                            <Music className="mb-0.5 h-3.5 w-3.5" />
+                            <span>Music</span>
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => handleUpdateAudio({ ...audioSettings, ambienceEnabled: !(audioSettings.ambienceEnabled ?? true) })}
+                            className="flex min-h-[44px] flex-col items-center justify-center rounded-md border px-2 py-1 text-[11px] font-semibold transition"
+                            style={{
+                              background: (audioSettings.ambienceEnabled ?? true) ? '#254B3A' : '#F4E8D0',
+                              color: (audioSettings.ambienceEnabled ?? true) ? '#F9F8F3' : '#5C4030',
+                              borderColor: '#C6A15B',
+                            }}
+                          >
+                            <Wind className="mb-0.5 h-3.5 w-3.5" />
+                            <span>Ambience</span>
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => handleUpdateAudio({ ...audioSettings, voiceEnabled: !(audioSettings.voiceEnabled ?? true) })}
+                            className="flex min-h-[44px] flex-col items-center justify-center rounded-md border px-2 py-1 text-[11px] font-semibold transition"
+                            style={{
+                              background: (audioSettings.voiceEnabled ?? true) ? '#254B3A' : '#F4E8D0',
+                              color: (audioSettings.voiceEnabled ?? true) ? '#F9F8F3' : '#5C4030',
+                              borderColor: '#C6A15B',
+                            }}
+                          >
+                            <MessageCircle className="mb-0.5 h-3.5 w-3.5" />
+                            <span>Voices</span>
+                          </button>
+                        </div>
+                        <label className="mt-2 block text-[11px] font-semibold text-[#4E352A]">
+                          Voice Volume · {Math.round((audioSettings.voiceVolume ?? 0.85) * 100)}%
+                          <input
+                            type="range"
+                            min={0}
+                            max={1}
+                            step={0.05}
+                            value={audioSettings.voiceVolume ?? 0.85}
+                            onChange={(e) => handleUpdateAudio({ ...audioSettings, voiceVolume: Number(e.target.value) })}
+                            className="mt-1 h-2 w-full accent-[#762536]"
+                          />
+                        </label>
+                      </div>
+
+                      <div className="rounded-lg border border-[#C6A15B]/55 bg-[#F9F8F3] p-2.5">
+                        <div className="mb-2 text-[10px] font-semibold uppercase tracking-widest text-[#762536]">Camera & Graphics</div>
+                        <div className="space-y-1.5">
+                          <DrawerBtn
+                            icon={hud.cameraMode === 'FPP' ? <Eye className="h-4 w-4" /> : <PersonStanding className="h-4 w-4" />}
+                            label={`Camera: ${hud.cameraMode === 'FPP' ? 'First-Person' : 'Third-Person'}`}
+                            onClick={() => engineRef.current?.togglePerspective()}
+                          />
+                          <DrawerBtn
+                            icon={(hud.timeOfDay ?? 'night') === 'night' ? <Sun className="h-4 w-4" /> : <Moon className="h-4 w-4" />}
+                            label={(hud.timeOfDay ?? 'night') === 'night' ? 'Lighting: Switch to Day' : 'Lighting: Switch to Night'}
+                            onClick={() => engineRef.current?.toggleTimeOfDay()}
+                          />
+                        </div>
+                        <div className="mt-2 text-[10px] font-semibold uppercase tracking-widest text-[#6B4E3F]">Snowfall</div>
+                        <div className="mt-1 grid grid-cols-2 gap-1.5 sm:grid-cols-4">
+                          {(['clear', 'gentle', 'heavy', 'blizzard'] as WeatherMode[]).map((w) => (
+                            <button
+                              key={w}
+                              type="button"
+                              onClick={() => handleUpdateWeather(w)}
+                              className="min-h-[44px] rounded-md border px-2 text-xs font-semibold capitalize transition"
+                              style={{
+                                background: weather === w ? '#762536' : '#F4E8D0',
+                                color: weather === w ? '#F9F8F3' : '#3B2820',
+                                borderColor: '#C6A15B',
+                              }}
+                            >
+                              {w}
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+
+                      <DrawerBtn icon={<Settings className="h-4 w-4" />} label="Controls & All Settings" onClick={() => { setMenuOpen(false); openModal('settings'); }} />
+                    </div>
+                  )}
+
+                  {menuSection === 'other' && (
+                    <>
+                      <DrawerBtn icon={<Award className="h-4 w-4" />} label="Achievements" onClick={() => { setMenuOpen(false); openModal('journal'); }} />
+                      <DrawerBtn icon={<HelpCircle className="h-4 w-4" />} label="Help & Controls" onClick={() => { setMenuOpen(false); openModal('settings'); }} />
+                      <DrawerBtn
+                        icon={<LogOut className="h-4 w-4" />}
+                        label="Exit to Snow Globe"
+                        accent="crimson"
+                        onClick={() => { setMenuOpen(false); engineRef.current?.returnToGlobe(); }}
+                      />
+                    </>
+                  )}
                 </div>
               </div>
             </div>
@@ -822,17 +1303,20 @@ export default function App() {
           {/* Compact Live Café Order Indicator (only while Mina is preparing) */}
           {hud.cafeOrder && !modal && (
             <div
-              className="pointer-events-none absolute top-20 left-3 z-20 w-52 rounded-md px-3 py-2 text-xs md:left-4"
-              style={{ background: 'rgba(18, 25, 38, 0.88)', border: '1px solid rgba(201, 157, 90, 0.55)' }}
+              className="evermore-hud-glass-parchment pointer-events-none absolute z-20 w-48 rounded-xl px-3 py-1.5 text-xs"
+              style={{
+                top: 'calc(66px + env(safe-area-inset-top))',
+                left: 'max(12px, env(safe-area-inset-left))',
+              }}
             >
-              <div className="flex items-center justify-between gap-2 text-[#f7eedf]">
+              <div className="flex items-center justify-between gap-2 text-[#762536]">
                 <span className="truncate font-semibold">{hud.cafeOrder.itemName}</span>
-                <span className="shrink-0 tabular-nums text-[10px] text-[#e8c47a]">{Math.round(hud.cafeOrder.progress * 100)}%</span>
+                <span className="shrink-0 tabular-nums text-[10px] font-bold text-[#254B3A]">{Math.round(hud.cafeOrder.progress * 100)}%</span>
               </div>
-              <div className="mt-1 h-1.5 w-full overflow-hidden rounded-full bg-white/15">
+              <div className="mt-1 h-1.5 w-full overflow-hidden rounded-full bg-[#2B1D17]/12">
                 <div
                   className="h-full rounded-full transition-all duration-150"
-                  style={{ width: `${Math.round(hud.cafeOrder.progress * 100)}%`, background: '#c99d5a' }}
+                  style={{ width: `${Math.round(hud.cafeOrder.progress * 100)}%`, background: '#762536' }}
                 />
               </div>
             </div>
@@ -841,22 +1325,21 @@ export default function App() {
           {/* Compact Live Gift Shop Wrapping Progress (only while Greta is wrapping) */}
           {hud.giftShopOrder && !modal && (
             <div
-              className="pointer-events-none absolute left-3 z-20 w-60 rounded-md px-3 py-2 text-xs md:left-4"
+              className="evermore-hud-glass-parchment pointer-events-none absolute z-20 w-56 rounded-xl px-3 py-1.5 text-xs"
               style={{
-                top: hud.cafeOrder ? '138px' : '80px',
-                background: 'rgba(38, 20, 26, 0.9)',
-                border: '1px solid rgba(201, 157, 90, 0.65)',
+                top: `calc(${hud.cafeOrder ? 120 : 66}px + env(safe-area-inset-top))`,
+                left: 'max(12px, env(safe-area-inset-left))',
               }}
             >
-              <div className="flex items-center justify-between gap-2 text-[#f7eedf]">
+              <div className="flex items-center justify-between gap-2 text-[#762536]">
                 <span className="truncate font-semibold">Greta · {hud.giftShopOrder.size} gift</span>
-                <span className="shrink-0 tabular-nums text-[10px] text-[#e8c47a]">{Math.round(hud.giftShopOrder.progress * 100)}%</span>
+                <span className="shrink-0 tabular-nums text-[10px] font-bold text-[#254B3A]">{Math.round(hud.giftShopOrder.progress * 100)}%</span>
               </div>
-              <div className="mt-0.5 truncate text-[10px] text-[#e8d7be]">{hud.giftShopOrder.stageLabel}</div>
-              <div className="mt-1 h-1.5 w-full overflow-hidden rounded-full bg-white/15">
+              <div className="mt-0.5 truncate text-[10px] text-[#4A3429]">{hud.giftShopOrder.stageLabel}</div>
+              <div className="mt-1 h-1.5 w-full overflow-hidden rounded-full bg-[#2B1D17]/12">
                 <div
                   className="h-full rounded-full transition-all duration-150"
-                  style={{ width: `${Math.round(hud.giftShopOrder.progress * 100)}%`, background: '#d4a359' }}
+                  style={{ width: `${Math.round(hud.giftShopOrder.progress * 100)}%`, background: '#C6A15B' }}
                 />
               </div>
             </div>
@@ -864,16 +1347,18 @@ export default function App() {
 
           {/* Toast Feedback Banner */}
           {hud.toast && !modal && (
-            <div className="absolute top-20 left-1/2 -translate-x-1/2 rounded-md px-4 py-1.5 text-xs font-medium tracking-wide text-[#f7eedf]"
-              style={{ background: 'rgba(18, 25, 38, 0.88)', border: '1px solid rgba(201, 157, 90, 0.5)' }}>
+            <div
+              className="evermore-hud-glass-parchment pointer-events-none absolute left-1/2 max-w-[90vw] -translate-x-1/2 truncate rounded-full px-4 py-1.5 text-xs font-semibold tracking-wide text-[#762536]"
+              style={{ top: 'calc(66px + env(safe-area-inset-top))' }}
+            >
               {hud.toast}
             </div>
           )}
 
-          {/* First-Time Welcome Invitation (compact, non-blocking, persisted) */}
+          {/* First-Time Welcome Invitation (compact, non-blocking, stays clear of mobile joystick!) */}
           {!welcomed && !modal && !emoteOpen && (
             <div
-              className="evermore-parchment pointer-events-auto fixed bottom-16 left-3 z-30 w-[min(92vw,340px)] rounded-lg p-3.5 shadow-2xl md:bottom-12 md:left-4"
+              className="evermore-parchment evermore-welcome-card pointer-events-auto fixed z-30 rounded-2xl p-3.5 shadow-2xl"
               role="region"
               aria-label="Welcome to Evermore"
             >
@@ -898,7 +1383,7 @@ export default function App() {
                 {[
                   { label: 'Sugarplum Café', x: -6.4, z: 3.0, yaw: Math.PI / 2 },
                   { label: 'Gift Shop', x: -3.5, z: 8.6, yaw: 1.12 },
-                  { label: 'Central Station', x: 21.8, z: -9.0, yaw: -Math.PI / 2 },
+                  { label: 'Central Station', x: 22.1, z: -9.0, yaw: -Math.PI / 2 },
                   { label: 'Snowman Garden', x: -3.2, z: 14.1, yaw: Math.PI },
                 ].map((dest) => (
                   <button
@@ -927,8 +1412,12 @@ export default function App() {
           {/* Compact 3D Cinema Auditorium Control Bar */}
           {hud.insideCinema && !modal && (
             <div
-              className="pointer-events-auto fixed top-16 left-1/2 z-30 w-[min(94vw,480px)] -translate-x-1/2 rounded-lg px-3 py-2 text-xs text-[#f7eedf] shadow-xl md:top-16"
-              style={{ background: 'rgba(18, 12, 16, 0.9)', border: '1px solid rgba(201, 157, 90, 0.6)' }}
+              className="pointer-events-auto fixed left-1/2 z-30 w-[min(94vw,480px)] -translate-x-1/2 rounded-xl px-3 py-2 text-xs text-[#f7eedf] shadow-xl"
+              style={{
+                top: 'calc(66px + env(safe-area-inset-top))',
+                background: 'rgba(18, 12, 16, 0.9)',
+                border: '1px solid rgba(201, 157, 90, 0.6)',
+              }}
               role="region"
               aria-label="Cinema playback controls"
             >
@@ -938,7 +1427,7 @@ export default function App() {
                     {hud.cinemaFilmTitle || 'Christmas Short Film'}
                   </div>
                   <div className="text-[10px] text-[#d5c3a4]">
-                    Reel {(hud.cinemaFilmIndex ?? 0) + 1}/{hud.cinemaFilmCount ?? 3} · {hud.cinemaPlaying ? 'Now Playing' : 'Paused'}
+                    Reel {(hud.cinemaFilmIndex ?? 0) + 1}/{hud.cinemaFilmCount ?? CINEMA_FILMS.length} · {hud.cinemaPlaying ? 'Now Playing' : 'Paused'}
                   </div>
                 </div>
                 <div className="flex shrink-0 items-center gap-1">
@@ -984,103 +1473,253 @@ export default function App() {
                   style={{ width: `${Math.round((hud.cinemaProgress ?? 0) * 100)}%`, background: '#e8c47a' }}
                 />
               </div>
+              <div className="mt-2 flex flex-wrap gap-1">
+                {CINEMA_FILMS.map((film, idx) => {
+                  const active = (hud.cinemaFilmIndex ?? 0) === idx;
+                  return (
+                    <button
+                      key={film.id}
+                      type="button"
+                      onClick={(e) => { e.currentTarget.blur(); engineRef.current?.selectCinemaFilm(idx); }}
+                      className={`rounded px-2 py-0.5 text-[10px] font-medium border transition ${
+                        active
+                          ? 'bg-[#c99d5a] text-[#1a100c] border-[#f0cc75] font-semibold'
+                          : 'bg-white/5 text-[#eadcc2]/80 border-[#c99d5a]/25 hover:bg-white/15'
+                      }`}
+                    >
+                      {idx + 1}. {film.title}
+                    </button>
+                  );
+                })}
+              </div>
             </div>
           )}
 
-          {/* Contextual Interaction Prompt (center-bottom on TPP, closer to eye line in FPP) */}
-          {(hud.interaction || hud.isSeated || hud.isOnTrain || canConsume) && !modal && (
-            <div
-              className="pointer-events-auto absolute left-1/2 flex -translate-x-1/2 flex-wrap items-center justify-center gap-2"
-              style={{ bottom: hud.cameraMode === 'FPP' ? '92px' : '52px' }}
-            >
-              {hud.interaction && (
-                <button
-                  type="button"
-                  onClick={(e) => { e.currentTarget.blur(); engineRef.current?.triggerPrimaryInteract(); }}
-                  className="flex items-center gap-2 rounded-md px-4 py-2 text-xs font-semibold text-[#f7eedf] transition-transform hover:scale-[1.02]"
-                  style={{ background: 'rgba(20, 29, 45, 0.88)', border: '1px solid rgba(201, 157, 90, 0.65)' }}
-                >
-                  <Hand className="h-3.5 w-3.5 text-[#e8b45c]" />
-                  <span>{hud.interaction.label} · {getDynamicPromptAction(hud.interaction)}</span>
-                  <span className="hidden rounded bg-[#681d2a] px-1.5 py-0.5 font-mono text-[10px] md:inline">E</span>
-                </button>
-              )}
+          {/* Single Unified Contextual Interaction Card (warm parchment & champagne gold, safe above mobile controls) */}
+          {(hud.interaction || hud.isSeated || hud.isOnTrain || canConsume || (hud.snowballReady && !hud.isSeated)) && !modal && (() => {
+            const activeMeta = hud.interaction ? getInteractionMeta(hud.interaction) : null;
+            const snowballLabel = (hud.snowballCount ?? 0) > 0 ? `Throw Snowball (${hud.snowballCount})` : 'Pack Snowball';
+            const consumeLabel = `${isFoodHeld ? 'Eat' : 'Sip'} ${hud.heldItem?.name}`;
 
-              {canConsume && (
-                <button
-                  type="button"
-                  disabled={hud.isDrinking}
-                  onClick={(e) => { e.currentTarget.blur(); engineRef.current?.takeSip(); }}
-                  className="flex items-center gap-1.5 rounded-md px-3.5 py-2 text-xs font-semibold text-[#f7eedf] disabled:cursor-wait disabled:opacity-75"
-                  style={{ background: 'rgba(104, 29, 42, 0.92)', border: '1px solid rgba(201, 157, 90, 0.65)' }}
-                >
-                  <Coffee className="h-3.5 w-3.5" />
-                  <span>{isFoodHeld ? 'Eat' : 'Sip'} {hud.heldItem?.name}</span>
-                  <span className="rounded bg-black/25 px-1.5 py-0.5 text-[10px] tabular-nums text-[#f3dfb8]">
-                    {hud.consumeLabel ?? `${hud.heldItem?.sipsRemaining ?? 3}/3 left`}
-                  </span>
-                </button>
-              )}
+            // Determine single primary prompt headline when no world interactable is focused
+            let primaryIcon: React.ReactNode = <Sparkles className="h-4 w-4 text-[#762536]" />;
+            let primaryTitle = '';
+            let primaryDesc = '';
+            let primaryActionText = '';
+            let primaryDisabled = false;
+            let primaryKeyHint = '';
+            let onPrimaryAction: (() => void) | null = null;
 
-              {hud.isSeated && !hud.isOnTrain && (
-                <button
-                  type="button"
-                  onClick={(e) => { e.currentTarget.blur(); engineRef.current?.standUp(); }}
-                  className="rounded-md px-3.5 py-2 text-xs font-semibold text-[#f7eedf]"
-                  style={{ background: 'rgba(24, 59, 50, 0.9)', border: '1px solid rgba(201, 157, 90, 0.5)' }}
-                >
-                  Stand Up (Space)
-                </button>
-              )}
+            if (hud.isOnTrain) {
+              primaryIcon = <TrainFront className="h-4 w-4 text-[#762536]" />;
+              primaryTitle = `Alpine Express · Car ${(hud.activeCarriageIndex ?? 0) + 1}`;
+              primaryDesc = hud.trainDoorsOpen
+                ? `Stopped at ${hud.trainAtStationName ?? 'Central Station'} · doors open`
+                : `Next stop: ${hud.trainNextStationName ?? 'Central Station'}`;
+              primaryActionText = hud.trainDoorsOpen ? 'Disembark' : 'En Route';
+              primaryDisabled = !hud.trainDoorsOpen;
+              primaryKeyHint = 'Space';
+              onPrimaryAction = () => engineRef.current?.leaveTrain();
+            } else if (hud.interaction && activeMeta) {
+              primaryIcon = activeMeta.icon;
+              primaryTitle = hud.interaction.label;
+              primaryDesc = activeMeta.desc;
+              primaryActionText = getDynamicPromptAction(hud.interaction);
+              primaryKeyHint = 'E';
+              onPrimaryAction = () => engineRef.current?.triggerPrimaryInteract();
+            } else if (hud.isSeated) {
+              primaryIcon = <PersonStanding className="h-4 w-4 text-[#254B3A]" />;
+              primaryTitle = 'Resting in Evermore';
+              primaryDesc = 'Enjoy the cozy view or return to exploring';
+              primaryActionText = 'Stand Up';
+              primaryKeyHint = 'Space';
+              onPrimaryAction = () => engineRef.current?.standUp();
+            } else if (canConsume && hud.heldItem) {
+              primaryIcon = <Coffee className="h-4 w-4 text-[#762536]" />;
+              primaryTitle = hud.heldItem.name;
+              primaryDesc = hud.consumeLabel ?? `${hud.heldItem.sipsRemaining ?? 3}/3 left`;
+              primaryActionText = consumeLabel;
+              primaryDisabled = hud.isDrinking;
+              onPrimaryAction = () => engineRef.current?.takeSip();
+            } else if (hud.snowballReady) {
+              primaryIcon = <Snowflake className="h-4 w-4 text-[#254B3A]" />;
+              primaryTitle = (hud.snowballCount ?? 0) > 0 ? 'Snowball Ready' : 'Fresh Powder';
+              primaryDesc = (hud.snowballCount ?? 0) > 0 ? `${hud.snowballCount} packed in hand` : 'Scoop fresh village snow';
+              primaryActionText = snowballLabel;
+              primaryKeyHint = 'F';
+              onPrimaryAction = () => {
+                if ((hud.snowballCount ?? 0) > 0) engineRef.current?.throwSnowball();
+                else engineRef.current?.scoopSnowball();
+              };
+            }
 
-              {hud.isOnTrain && (
-                <div className="flex flex-wrap items-center justify-center gap-1.5">
+            // Secondary compact actions shown neatly inside the same unified card (no scattered floating pills!)
+            const showSecondaryConsume = canConsume && hud.heldItem && (hud.isOnTrain || Boolean(hud.interaction) || hud.isSeated);
+            const showSecondarySnowball = hud.snowballReady && !hud.isSeated && !hud.isOnTrain && (Boolean(hud.interaction) || canConsume);
+            const showSecondaryStand = hud.isSeated && !hud.isOnTrain && Boolean(hud.interaction);
+
+            const portraitClearancePx = Math.round(116 * cameraSettings.mobileButtonScale) + 28 + cameraSettings.mobileButtonOffsetY;
+
+            return (
+              <div
+                data-testid="contextual-interaction-card"
+                className="evermore-hud-glass-parchment evermore-mobile-context-card pointer-events-auto absolute left-1/2 -translate-x-1/2 overflow-hidden rounded-2xl p-2.5"
+                style={{ '--evermore-portrait-bottom': `${portraitClearancePx}px` } as React.CSSProperties}
+                role="region"
+                aria-label="Contextual interaction"
+              >
+                <HollyCornerAccent className="pointer-events-none absolute -top-0.5 -right-0.5 h-4 w-4 -scale-x-100 opacity-75" />
+                <div className="flex items-center gap-2.5">
                   <div
-                    className="flex items-center gap-1 rounded-md p-1 text-[11px]"
-                    style={{ background: 'rgba(20, 29, 45, 0.88)', border: '1px solid rgba(201, 157, 90, 0.45)' }}
-                  >
-                    {['Standard', 'Observation', 'Festive'].map((label, idx) => {
-                      const active = (hud.activeCarriageIndex ?? 0) === idx;
-                      return (
-                        <button
-                          key={label}
-                          type="button"
-                          onClick={(e) => { e.currentTarget.blur(); engineRef.current?.switchCarriage(idx); }}
-                          className={`rounded px-2 py-1 font-medium transition ${
-                            active ? 'bg-[#c99d5a] text-[#1c1410] font-semibold' : 'text-[#f0e4ce] hover:bg-white/10'
-                          }`}
-                        >
-                          Car {idx + 1} · {label}
-                        </button>
-                      );
-                    })}
-                  </div>
-                  <button
-                    type="button"
-                    disabled={!hud.trainDoorsOpen}
-                    onClick={(e) => { e.currentTarget.blur(); engineRef.current?.leaveTrain(); }}
-                    className="rounded-md px-3.5 py-2 text-xs font-semibold text-[#f7eedf] disabled:cursor-not-allowed disabled:opacity-55"
+                    className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl"
                     style={{
-                      background: hud.trainDoorsOpen ? 'rgba(104, 29, 42, 0.9)' : 'rgba(20, 29, 45, 0.85)',
-                      border: '1px solid rgba(201, 157, 90, 0.65)',
+                      background: 'linear-gradient(155deg, #F9F8F3 0%, #EFE2C8 100%)',
+                      border: '1px solid rgba(198, 161, 91, 0.78)',
+                      boxShadow: 'inset 0 1px 0 rgba(255, 255, 255, 0.7)',
                     }}
                   >
-                    {hud.trainDoorsOpen
-                      ? `Disembark at ${hud.trainAtStationName ?? 'Station'} (Space)`
-                      : `Next: ${hud.trainNextStationName ?? 'Station'}`}
-                  </button>
+                    {primaryIcon}
+                  </div>
+                  <div className="min-w-0 flex-1">
+                    <div className="truncate font-display text-[16px] font-semibold leading-tight text-[#762536]">
+                      {primaryTitle}
+                    </div>
+                    <div className="truncate text-[11px] leading-snug text-[#4F392E]">
+                      {primaryDesc}
+                    </div>
+                  </div>
+                  {onPrimaryAction && (
+                    <button
+                      type="button"
+                      disabled={primaryDisabled}
+                      onClick={(e) => { e.currentTarget.blur(); onPrimaryAction!(); }}
+                      className="flex min-h-[44px] shrink-0 items-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-bold tracking-wide transition-transform duration-150 active:scale-95 disabled:cursor-not-allowed disabled:opacity-60 whitespace-nowrap"
+                      style={{
+                        background: primaryDisabled
+                          ? '#8C7A6B'
+                          : 'linear-gradient(180deg, #8A2A3E 0%, #681D2B 100%)',
+                        color: '#F9F8F3',
+                        border: '1px solid #C6A15B',
+                        boxShadow: primaryDisabled
+                          ? 'none'
+                          : '0 4px 12px rgba(56, 14, 24, 0.35), inset 0 1px 0 rgba(255, 244, 224, 0.3)',
+                      }}
+                    >
+                      <span className="max-w-[144px] truncate">{primaryActionText}</span>
+                      {primaryKeyHint && (
+                        <span className="hidden rounded bg-black/25 px-1.5 py-0.5 font-mono text-[10px] text-[#F4E8D0] md:inline">
+                          {primaryKeyHint}
+                        </span>
+                      )}
+                    </button>
+                  )}
                 </div>
-              )}
+
+                {/* Train Carriage & Window Seat Controls inside the same unified card */}
+                {hud.isOnTrain && (
+                  <div className="mt-2 flex flex-wrap items-center justify-between gap-1.5 border-t border-[#C6A15B]/45 pt-2 text-[11px]">
+                    <div className="flex items-center gap-1">
+                      {['Parlour', 'Observation', 'Dining'].map((label, idx) => {
+                        const active = (hud.activeCarriageIndex ?? 0) === idx;
+                        return (
+                          <button
+                            key={label}
+                            type="button"
+                            onClick={(e) => { e.currentTarget.blur(); engineRef.current?.switchCarriage(idx); }}
+                            className="rounded-lg px-2 py-1 text-[10px] font-bold transition whitespace-nowrap"
+                            style={{
+                              background: active ? '#254B3A' : '#F9F8F3',
+                              color: active ? '#F9F8F3' : '#2B1D17',
+                              border: `1px solid ${active ? '#C6A15B' : 'rgba(198, 161, 91, 0.5)'}`,
+                            }}
+                          >
+                            Car {idx + 1} · {label}
+                          </button>
+                        );
+                      })}
+                    </div>
+                    <div
+                      className="flex items-center gap-1 rounded-lg px-1.5 py-0.5 text-[10px] font-semibold text-[#2B1D17]"
+                      style={{ background: '#F9F8F3', border: '1px solid rgba(198, 161, 91, 0.5)' }}
+                    >
+                      <button
+                        type="button"
+                        onClick={(e) => { e.currentTarget.blur(); engineRef.current?.stepTrainSeat(-1); }}
+                        className="rounded px-1.5 py-0.5 text-[#762536] hover:bg-[#F4E8D0]"
+                        aria-label="Previous window seat"
+                      >
+                        ‹
+                      </button>
+                      <span className="max-w-[116px] truncate">
+                        {hud.activeTrainSeatLabel ?? `Seat ${(hud.activeTrainSeatIndex ?? 0) + 1}/${hud.activeTrainSeatCount ?? 12}`}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={(e) => { e.currentTarget.blur(); engineRef.current?.stepTrainSeat(1); }}
+                        className="rounded px-1.5 py-0.5 text-[#762536] hover:bg-[#F4E8D0]"
+                        aria-label="Next window seat"
+                      >
+                        ›
+                      </button>
+                    </div>
+                  </div>
+                )}
+
+                {/* Secondary quick actions grouped cleanly inside the unified card */}
+                {(showSecondaryConsume || showSecondarySnowball || showSecondaryStand) && (
+                  <div className="mt-2 flex flex-wrap items-center gap-1.5 border-t border-[#C6A15B]/40 pt-1.5">
+                    {showSecondaryConsume && hud.heldItem && (
+                      <button
+                        type="button"
+                        disabled={hud.isDrinking}
+                        onClick={(e) => { e.currentTarget.blur(); engineRef.current?.takeSip(); }}
+                        className="flex items-center gap-1 rounded-lg px-2.5 py-1 text-[11px] font-semibold text-[#762536] transition active:scale-95 disabled:opacity-60 whitespace-nowrap"
+                        style={{ background: '#F9F8F3', border: '1px solid rgba(198, 161, 91, 0.8)' }}
+                      >
+                        <Coffee className="h-3 w-3 shrink-0" />
+                        <span className="max-w-[152px] truncate">{consumeLabel}</span>
+                      </button>
+                    )}
+                    {showSecondarySnowball && (
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.currentTarget.blur();
+                          if ((hud.snowballCount ?? 0) > 0) engineRef.current?.throwSnowball();
+                          else engineRef.current?.scoopSnowball();
+                        }}
+                        className="flex items-center gap-1 rounded-lg px-2.5 py-1 text-[11px] font-semibold text-[#254B3A] transition active:scale-95 whitespace-nowrap"
+                        style={{ background: '#F9F8F3', border: '1px solid rgba(198, 161, 91, 0.8)' }}
+                      >
+                        <Snowflake className="h-3 w-3 shrink-0" />
+                        <span>{snowballLabel}</span>
+                      </button>
+                    )}
+                    {showSecondaryStand && (
+                      <button
+                        type="button"
+                        onClick={(e) => { e.currentTarget.blur(); engineRef.current?.standUp(); }}
+                        className="flex items-center gap-1 rounded-lg px-2.5 py-1 text-[11px] font-semibold text-[#254B3A] transition active:scale-95 whitespace-nowrap"
+                        style={{ background: '#F9F8F3', border: '1px solid rgba(198, 161, 91, 0.8)' }}
+                      >
+                        <span>Stand Up</span>
+                      </button>
+                    )}
+                  </div>
+                )}
+              </div>
+            );
+          })()}
+
+          {/* Subtle Desktop Control Hint Strip (hidden when train ride card occupies lower center) */}
+          {!hud.isOnTrain && (
+            <div
+              className="pointer-events-none absolute bottom-3 left-1/2 hidden -translate-x-1/2 whitespace-nowrap rounded-md px-3.5 py-1 text-[11px] tracking-wide text-[#f0e4ce] md:block"
+              style={{ background: 'rgba(14, 20, 32, 0.72)', border: '1px solid rgba(201, 157, 90, 0.25)' }}
+            >
+              WASD Move · Shift Run · Space Jump · Drag Look · {keyLabel} Switch FPP/TPP · E Interact · M Map · Esc Settings
             </div>
           )}
-
-          {/* Subtle Desktop Control Hint Strip with readable dark backing */}
-          <div
-            className="pointer-events-none absolute bottom-3 left-1/2 hidden -translate-x-1/2 whitespace-nowrap rounded-md px-3.5 py-1 text-[11px] tracking-wide text-[#f0e4ce] md:block"
-            style={{ background: 'rgba(14, 20, 32, 0.72)', border: '1px solid rgba(201, 157, 90, 0.25)' }}
-          >
-            WASD Move · Shift Run · Space Jump · Drag Look · {keyLabel} Switch FPP/TPP · E Interact · M Map · Esc Settings
-          </div>
 
           {/* Mobile Responsive Touch Controls */}
           {!modal && (
@@ -1226,7 +1865,25 @@ export default function App() {
           setWishes((prev) => [{ id: `ny_${Date.now()}`, text, date: new Date().toISOString() }, ...prev]);
           engineRef.current?.showToast('Wish pinned to Evermore Old Hall!');
         }}
+        onSetWaypoint={(loc) => {
+          setWaypoint(loc);
+          engineRef.current?.showToast(`Compass pinned to ${loc.name}`);
+        }}
+        onOpenMailbox={() => openModal('mailbox')}
       />
+      {modal === 'mailbox' && (
+        <MailboxModal
+          playerName={appearance.name}
+          session={mailboxSession}
+          onSessionChange={setMailboxSession}
+          onUnreadCountChange={setUnreadMailCount}
+          onClaimGift={(item) => {
+            setInventory((prev) => (prev.some((i) => i.id === item.id) ? prev : [item, ...prev]));
+            engineRef.current?.showToast(`Claimed keepsake: ${item.name}!`);
+          }}
+          onClose={() => openModal(null)}
+        />
+      )}
     </div>
   );
 }
@@ -1259,19 +1916,40 @@ const DrawerBtn: React.FC<{
   icon: React.ReactNode;
   label: string;
   active?: boolean;
+  accent?: 'green' | 'crimson';
   onClick: () => void;
-}> = ({ icon, label, active, onClick }) => (
-  <button
-    type="button"
-    onClick={(e) => { e.currentTarget.blur(); onClick(); }}
-    className="flex min-h-[44px] items-center gap-2 rounded-md border px-2.5 py-2 text-left text-xs font-semibold text-[#f5ecd9] transition hover:border-[#e8c47a]"
-    style={{
-      background: active ? 'rgba(104, 29, 42, 0.85)' : 'rgba(255, 255, 255, 0.06)',
-      borderColor: active ? 'rgba(232, 196, 122, 0.7)' : 'rgba(201, 157, 90, 0.28)',
-    }}
-  >
-    <span className="shrink-0">{icon}</span>
-    <span className="truncate">{label}</span>
-  </button>
+}> = ({ icon, label, active, accent, onClick }) => {
+  const isGreen = accent === 'green';
+  const isCrimson = accent === 'crimson' || active;
+  return (
+    <button
+      type="button"
+      onClick={(e) => { e.currentTarget.blur(); onClick(); }}
+      className="flex min-h-[44px] w-full items-center justify-between gap-2 rounded-lg border px-3 py-2 text-left text-xs font-semibold transition active:scale-[0.99]"
+      style={{
+        background: isGreen ? '#254B3A' : isCrimson ? '#762536' : '#F9F8F3',
+        color: isGreen || isCrimson ? '#F9F8F3' : '#2B1D17',
+        borderColor: isGreen || isCrimson ? '#C6A15B' : 'rgba(198, 161, 91, 0.55)',
+      }}
+    >
+      <span className="flex min-w-0 items-center gap-2.5">
+        <span className="shrink-0" style={{ color: isGreen || isCrimson ? '#F4E8D0' : '#762536' }}>
+          {icon}
+        </span>
+        <span className="truncate">{label}</span>
+      </span>
+      <ChevronRight className="h-4 w-4 shrink-0 opacity-65" />
+    </button>
+  );
+};
+
+const HollyCornerAccent: React.FC<{ className?: string }> = ({ className }) => (
+  <svg viewBox="0 0 24 24" className={className} aria-hidden="true">
+    <path d="M2 14 C3 9, 8 6, 12 7 C10 10, 7 13, 2 14 Z" fill="#254B3A" opacity="0.9" />
+    <path d="M11 2 C8 5, 6 8, 7 12 C11 10, 14 7, 11 2 Z" fill="#2F5E48" opacity="0.9" />
+    <circle cx="8" cy="8" r="2.1" fill="#762536" stroke="#C6A15B" strokeWidth="0.55" />
+    <circle cx="11.2" cy="9.2" r="1.6" fill="#8C2B3E" />
+  </svg>
 );
+
 

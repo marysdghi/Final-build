@@ -1159,29 +1159,39 @@ export function buildNewDestinations(
     robinHead.rotation.z = Math.sin(time * 0.85) * 0.14;
     const hopCycle = time % 5.5;
     robinGroup.position.y = 2.20 + (hopCycle < 0.24 ? Math.sin((hopCycle / 0.24) * Math.PI) * 0.065 : 0);
-    // Mittens the tabby cat: cozy breathing, blink, tail sway & happy pet reaction!
+    // Mittens the tabby cat: cozy breathing, blink, tail sway & happy head-nuzzle pet reaction!
     const mPet = time < petReactUntil.mittens;
-    const mBlink = Math.sin(time * 0.9) > 0.96 ? 0.18 : 1;
+    const mPetPhase = mPet ? 2.8 - (petReactUntil.mittens - time) : 0;
+    const mEyesClosed = mPet && mPetPhase > 0.35 && mPetPhase < 1.95;
+    const mBlink = mEyesClosed ? 0.12 : Math.sin(time * 0.9) > 0.96 ? 0.18 : 1;
     mEyes.forEach((e) => { e.scale.y = mBlink; });
-    const breath = 1 + Math.sin(time * (mPet ? 2.8 : 1.35)) * (mPet ? 0.065 : 0.035);
+    const breath = 1 + Math.sin(time * (mPet ? 2.8 : 1.35)) * (mPet ? 0.068 : 0.035);
     catTorso.scale.set(1.18, 0.72 * breath, 0.94);
-    catTailPivot.rotation.y = Math.sin(time * (mPet ? 4.2 : 1.1)) * (mPet ? 0.45 : 0.22);
-    catHead.rotation.z = Math.sin(time * (mPet ? 3.4 : 0.68)) * (mPet ? 0.16 : 0.05);
-    // Tilly the cream café cat: gentle breathing, blink & happy pet stretch!
+    catTailPivot.rotation.y = Math.sin(time * (mPet ? 4.4 : 1.1)) * (mPet ? 0.48 : 0.22);
+    catHead.rotation.x = mPet ? (mPetPhase < 1.0 ? 0.22 * (mPetPhase / 1.0) : -0.18) : 0;
+    catHead.rotation.z = Math.sin(time * (mPet ? 3.2 : 0.68)) * (mPet ? 0.2 : 0.05);
+    // Tilly the cream café cat: gentle breathing, blink & happy purr tilt into hand!
     const tPet = time < petReactUntil.tilly;
-    const tBlink = Math.sin(time * 0.75 + 2.0) > 0.96 ? 0.18 : 1;
+    const tPetPhase = tPet ? 2.8 - (petReactUntil.tilly - time) : 0;
+    const tEyesClosed = tPet && tPetPhase > 0.35 && tPetPhase < 1.95;
+    const tBlink = tEyesClosed ? 0.12 : Math.sin(time * 0.75 + 2.0) > 0.96 ? 0.18 : 1;
     tEyes.forEach((e) => { e.scale.y = tBlink; });
-    tillyBody.scale.set(1.16, 0.72 * (1 + Math.sin(time * (tPet ? 2.8 : 1.2)) * (tPet ? 0.07 : 0.03)), 0.92);
-    tillyTailPivot.rotation.y = Math.sin(time * (tPet ? 4.4 : 0.9)) * (tPet ? 0.46 : 0.18);
-    tillyHead.rotation.y = Math.sin(time * (tPet ? 3.2 : 0.7)) * (tPet ? 0.35 : 0.12);
-    // Snowdrop the prominent square cat: curious head tilt, blink & lively tail flick!
+    tillyBody.scale.set(1.16, 0.72 * (1 + Math.sin(time * (tPet ? 2.8 : 1.2)) * (tPet ? 0.072 : 0.03)), 0.92);
+    tillyTailPivot.rotation.y = Math.sin(time * (tPet ? 4.6 : 0.9)) * (tPet ? 0.5 : 0.18);
+    tillyHead.rotation.x = tPet ? (tPetPhase < 1.0 ? 0.22 * (tPetPhase / 1.0) : -0.18) : 0;
+    tillyHead.rotation.y = Math.sin(time * (tPet ? 3.1 : 0.7)) * (tPet ? 0.34 : 0.12);
+    tillyHead.rotation.z = tPet ? Math.sin(time * 2.8) * 0.16 : 0;
+    // Snowdrop the prominent square cat: curious tilt, contented eye-close, raises head to hand!
     const sPet = time < petReactUntil.snowdrop;
-    const sBlink = Math.sin(time * 0.85 + 4.1) > 0.96 ? 0.18 : 1;
+    const sPetPhase = sPet ? 2.8 - (petReactUntil.snowdrop - time) : 0;
+    const sEyesClosed = sPet && sPetPhase > 0.35 && sPetPhase < 1.95;
+    const sBlink = sEyesClosed ? 0.12 : Math.sin(time * 0.85 + 4.1) > 0.96 ? 0.18 : 1;
     sdEyes.forEach((e) => { e.scale.y = sBlink; });
-    sdHead.rotation.y = Math.sin(time * (sPet ? 3.5 : 0.72)) * (sPet ? 0.36 : 0.22);
-    sdHead.rotation.z = Math.sin(time * 0.55) * 0.08;
-    sdTailPivot.rotation.y = Math.sin(time * (sPet ? 5.2 : 1.4)) * (sPet ? 0.48 : 0.26);
-    // Barnaby the golden village spaniel: diagonal trot (FL+BR vs FR+BL) with knee/hock articulation + sniff/pet joy!
+    sdHead.rotation.x = sPet ? (sPetPhase < 1.0 ? 0.24 * (sPetPhase / 1.0) : -0.22) : 0;
+    sdHead.rotation.y = Math.sin(time * (sPet ? 3.2 : 0.72)) * (sPet ? 0.32 : 0.22);
+    sdHead.rotation.z = Math.sin(time * (sPet ? 2.8 : 0.55)) * (sPet ? 0.18 : 0.08);
+    sdTailPivot.rotation.y = Math.sin(time * (sPet ? 5.0 : 1.4)) * (sPet ? 0.5 : 0.26);
+    // Barnaby the golden village spaniel: diagonal trot (FL+BR vs FR+BL) with knee/hock articulation + wag/wiggle/lean pet joy!
     const bPet = time < petReactUntil.barnaby;
     const dBlink = Math.sin(time * 0.95 + 1.2) > 0.97 ? 0.15 : 1;
     dogEyes.forEach((e) => { e.scale.y = dBlink; });
@@ -1209,13 +1219,17 @@ export function buildNewDestinations(
         }
       });
       dogHead.rotation.x = isSniffing ? 0.42 : Math.sin(time * 1.3) * 0.08;
+      dogHead.rotation.z = 0;
+      dogBodyGroup.rotation.z = 0;
       dogBodyGroup.position.y = isSniffing ? 0 : Math.abs(Math.sin(gait)) * 0.028;
       dogTailPivot.rotation.y = Math.sin(time * 6.2) * 0.34;
     } else {
       dogLegPivots.forEach(({ hip, knee }) => { hip.rotation.x *= 0.85; knee.rotation.x *= 0.85; });
-      dogBodyGroup.position.y = Math.abs(Math.sin(time * 8.5)) * 0.085;
-      dogHead.rotation.x = -0.22;
-      dogTailPivot.rotation.y = Math.sin(time * 16.0) * 0.68;
+      dogBodyGroup.position.y = Math.abs(Math.sin(time * 8.5)) * 0.09;
+      dogBodyGroup.rotation.z = Math.sin(time * 9.5) * 0.1; // happy whole-body wiggle!
+      dogHead.rotation.x = -0.26;
+      dogHead.rotation.z = Math.sin(time * 4.5) * 0.14;
+      dogTailPivot.rotation.y = Math.sin(time * 16.5) * 0.72;
     }
   };
 

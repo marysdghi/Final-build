@@ -89,15 +89,21 @@ const ownerSubmissions: StoredSubmission[] = [
   },
 ];
 
-// Simple sliding-window rate limiter for gift code attempts
-const codeAttempts = new Map<string, number[]>();
-function isRateLimited(ip: string): boolean {
+// Simple sliding-window rate limiters for auth, codes, and private mailbox actions
+const rateBuckets = new Map<string, number[]>();
+function isBucketRateLimited(key: string, maxRequests: number, windowMs = 60_000): boolean {
   const now = Date.now();
-  const list = (codeAttempts.get(ip) || []).filter((t) => now - t < 60_000);
-  codeAttempts.set(ip, list);
-  if (list.length >= 10) return true;
+  const list = (rateBuckets.get(key) || []).filter((t) => now - t < windowMs);
+  if (list.length >= maxRequests) {
+    rateBuckets.set(key, list);
+    return true;
+  }
   list.push(now);
+  rateBuckets.set(key, list);
   return false;
+}
+function isRateLimited(ip: string): boolean {
+  return isBucketRateLimited(`code:${ip}`, 10, 60_000);
 }
 
 // Mystery Gift Machine transparent probabilities across Small, Medium & Large gift boxes
@@ -248,6 +254,10 @@ app.post('/api/gift/redeem', (req, res) => {
 
 // Member -> Owner private submission (no readback of inbox!)
 app.post('/api/post-office/submit', (req, res) => {
+  const ip = req.ip || 'local';
+  if (isBucketRateLimited(`post:${ip}`, 10, 60_000)) {
+    return res.status(429).json({ ok: false, message: 'Too many sealed letters sent right now. Please pause a moment.' });
+  }
   const { senderName, anonymous, kind, subject, message, itemName } = req.body as Partial<StoredSubmission>;
   if (!message || typeof message !== 'string' || message.trim().length < 2) {
     return res.status(400).json({ ok: false, message: 'Please write a short note before sealing your letter.' });
@@ -277,6 +287,10 @@ app.post('/api/post-office/submit', (req, res) => {
 
 // Owner Login
 app.post('/api/owner/login', (req, res) => {
+  const ip = req.ip || 'local';
+  if (isBucketRateLimited(`owner:${ip}`, 8, 60_000)) {
+    return res.status(429).json({ ok: false, message: 'Too many login attempts. Please wait a minute before trying again.' });
+  }
   const { passcode } = req.body as { passcode?: string };
   if (typeof passcode !== 'string' || passcode.trim() !== OWNER_PASSCODE) {
     return res.status(401).json({ ok: false, message: 'Incorrect owner passcode.' });
@@ -356,6 +370,401 @@ app.post('/api/owner/codes', (req, res) => {
   };
   giftCodes.unshift(created);
   return res.json({ ok: true, id: created.id, codePreview: created.codePreview });
+});
+
+// --- Private Account-Isolated Personal Mailbox (In-memory store; resets on server restart) ---
+interface MailboxAccount {
+  handle: string; // normalized lowercase [a-z0-9_-]
+  displayName: string;
+  salt: string;
+  passHashHex: string;
+  createdAt: string;
+}
+
+interface MailboxGiftType {
+  id: string;
+  name: string;
+  description: string;
+  defaultWrapColor: string;
+  ribbonColor: string;
+}
+
+const MAILBOX_GIFT_TYPES: MailboxGiftType[] = [
+  {
+    id: 'brass_star',
+    name: 'Pocket Brass Star',
+    description: 'A warm pocket-sized brass star charm stamped with the Evermore crest.',
+    defaultWrapColor: '#7a1c2b',
+    ribbonColor: '#d4a359',
+  },
+  {
+    id: 'snow_globe',
+    name: 'Miniature Snow Globe',
+    description: 'A tiny blown-glass globe swirling gently with pearlescent snowfall.',
+    defaultWrapColor: '#284266',
+    ribbonColor: '#e8d09a',
+  },
+  {
+    id: 'velvet_scarf',
+    name: 'Crimson Velvet Scarf',
+    description: 'A soft winter scarf woven with fine antique-gold stitching along each hem.',
+    defaultWrapColor: '#681d2a',
+    ribbonColor: '#c99d5a',
+  },
+  {
+    id: 'music_box',
+    name: 'Victorian Music Box',
+    description: 'A lacquered walnut keepsake box that chimes a quiet winter lullaby.',
+    defaultWrapColor: '#183b32',
+    ribbonColor: '#d4a359',
+  },
+  {
+    id: 'cocoa_tin',
+    name: 'Sugarplum Cocoa Tin',
+    description: 'A ribbon-tied tin of spiced hot cocoa and miniature vanilla marshmallows.',
+    defaultWrapColor: '#8a622a',
+    ribbonColor: '#f5ead4',
+  },
+  {
+    id: 'silver_bell',
+    name: 'Frostbell Sleigh Charm',
+    description: 'A silvery sleigh bell engraved with holly leaves for good winter fortune.',
+    defaultWrapColor: '#3a4a63',
+    ribbonColor: '#e6c882',
+  },
+];
+
+interface MailboxLetter {
+  id: string;
+  recipientHandle: string;
+  senderHandle: string;
+  senderName: string;
+  subject: string;
+  body: string;
+  sealColor: string;
+  read: boolean;
+  createdAt: string;
+}
+
+interface MailboxGift {
+  id: string;
+  recipientHandle: string;
+  senderHandle: string;
+  senderName: string;
+  giftTypeId: string;
+  giftName: string;
+  description: string;
+  note: string;
+  wrapColor: string;
+  ribbonColor: string;
+  unwrapped: boolean;
+  unwrappedAt?: string;
+  createdAt: string;
+}
+
+const mailboxAccounts = new Map<string, MailboxAccount>();
+const mailboxTokens = new Map<string, { handle: string; expiresAt: number }>();
+const mailboxLetters: MailboxLetter[] = [];
+const mailboxGifts: MailboxGift[] = [];
+const processedSendRequests = new Map<string, { at: number; payload: Record<string, unknown> }>();
+const MAILBOX_TOKEN_TTL_MS = 1000 * 60 * 60 * 6; // 6 hours
+const MAX_SEND_CACHE = 500;
+
+function normalizeHandle(raw: string): string {
+  return raw.trim().toLowerCase().replace(/[^a-z0-9_-]/g, '');
+}
+
+function hashPassphrase(passphrase: string, salt: string): string {
+  return crypto.scryptSync(passphrase, salt, 32).toString('hex');
+}
+
+function verifyPassphrase(passphrase: string, account: MailboxAccount): boolean {
+  const actual = Buffer.from(hashPassphrase(passphrase, account.salt), 'hex');
+  const expected = Buffer.from(account.passHashHex, 'hex');
+  if (actual.length !== expected.length) return false;
+  return crypto.timingSafeEqual(actual, expected);
+}
+
+function getMailboxSession(req: express.Request): { handle: string; displayName: string } | null {
+  const auth = req.headers.authorization || '';
+  if (!auth.startsWith('Bearer ')) return null;
+  const token = auth.slice(7).trim();
+  const entry = mailboxTokens.get(token);
+  if (!entry) return null;
+  if (Date.now() > entry.expiresAt) {
+    mailboxTokens.delete(token);
+    return null;
+  }
+  const acct = mailboxAccounts.get(entry.handle);
+  if (!acct) return null;
+  return { handle: acct.handle, displayName: acct.displayName };
+}
+
+function seedWelcomeMail(handle: string, displayName: string) {
+  const now = new Date().toISOString();
+  mailboxLetters.unshift({
+    id: `ltr_${crypto.randomUUID().slice(0, 10)}`,
+    recipientHandle: handle,
+    senderHandle: 'evermore_post',
+    senderName: 'Evermore Royal Post',
+    subject: `Welcome to Evermore, ${displayName}`,
+    body: `Dearest ${displayName},\n\nWelcome to our little world of Christmas magic. Any personal letters or wrapped keepsakes addressed to @${handle} arrive privately right here inside your Victorian pillar postbox.\n\nWarm snow, bright lanterns, and happy holidays!\n— The Post Elf`,
+    sealColor: '#9c1722',
+    read: false,
+    createdAt: now,
+  });
+  mailboxGifts.unshift({
+    id: `gft_${crypto.randomUUID().slice(0, 10)}`,
+    recipientHandle: handle,
+    senderHandle: 'santa',
+    senderName: 'Santa Claus',
+    giftTypeId: 'snow_globe',
+    giftName: 'Brass Snow Globe Key',
+    description: 'A tiny antique brass key etched with a snowflake crest — a welcome keepsake from Evermore Square.',
+    note: 'Keep this close beside your heart all winter long. — Santa',
+    wrapColor: '#183b32',
+    ribbonColor: '#d4a359',
+    unwrapped: false,
+    createdAt: now,
+  });
+}
+
+function sanitizeColor(raw: unknown, fallback: string): string {
+  return typeof raw === 'string' && /^#[0-9a-f]{6}$/i.test(raw.trim()) ? raw.trim() : fallback;
+}
+
+function getUnreadCountFor(handle: string): number {
+  const unreadLetters = mailboxLetters.filter((l) => l.recipientHandle === handle && !l.read).length;
+  const unopenedGifts = mailboxGifts.filter((g) => g.recipientHandle === handle && !g.unwrapped).length;
+  return unreadLetters + unopenedGifts;
+}
+
+app.post('/api/mailbox/session', (req, res) => {
+  const ip = req.ip || 'local';
+  if (isBucketRateLimited(`mbox_auth:${ip}`, 15, 60_000)) {
+    return res.status(429).json({ ok: false, message: 'Too many mailbox unlock attempts. Please wait a minute.' });
+  }
+  const body = (req.body ?? {}) as { handle?: unknown; displayName?: unknown; passphrase?: unknown };
+  const rawHandle = typeof body.handle === 'string' ? body.handle : '';
+  const handle = normalizeHandle(rawHandle);
+  const passphrase = typeof body.passphrase === 'string' ? body.passphrase : '';
+
+  if (handle.length < 2 || handle.length > 20) {
+    return res.status(400).json({ ok: false, message: 'Handle must be 2–20 letters, numbers, dashes, or underscores.' });
+  }
+  if (passphrase.length < 4 || passphrase.length > 64) {
+    return res.status(400).json({ ok: false, message: 'Passphrase must be 4–64 characters.' });
+  }
+
+  let acct = mailboxAccounts.get(handle);
+  let created = false;
+  if (!acct) {
+    const salt = crypto.randomBytes(16).toString('hex');
+    const displayName =
+      typeof body.displayName === 'string' && body.displayName.trim()
+        ? body.displayName.trim().slice(0, 28)
+        : rawHandle.trim().slice(0, 28) || handle;
+    acct = {
+      handle,
+      displayName,
+      salt,
+      passHashHex: hashPassphrase(passphrase, salt),
+      createdAt: new Date().toISOString(),
+    };
+    mailboxAccounts.set(handle, acct);
+    seedWelcomeMail(handle, displayName);
+    created = true;
+  } else if (!verifyPassphrase(passphrase, acct)) {
+    return res.status(401).json({ ok: false, message: 'Incorrect passphrase for this mailbox handle.' });
+  }
+
+  const token = crypto.randomBytes(24).toString('base64url');
+  mailboxTokens.set(token, { handle: acct.handle, expiresAt: Date.now() + MAILBOX_TOKEN_TTL_MS });
+  return res.json({
+    ok: true,
+    created,
+    token,
+    account: { handle: acct.handle, displayName: acct.displayName },
+    unreadCount: getUnreadCountFor(acct.handle),
+  });
+});
+
+app.get('/api/mailbox', (req, res) => {
+  const session = getMailboxSession(req);
+  if (!session) return res.status(401).json({ ok: false, message: 'Please unlock your personal mailbox first.' });
+
+  const letters = mailboxLetters
+    .filter((l) => l.recipientHandle === session.handle)
+    .map(({ recipientHandle: _omit, ...pub }) => pub);
+  const gifts = mailboxGifts
+    .filter((g) => g.recipientHandle === session.handle)
+    .map(({ recipientHandle: _omit, ...pub }) => pub);
+  const sentLetters = mailboxLetters
+    .filter((l) => l.senderHandle === session.handle)
+    .map(({ senderHandle: _omit, ...pub }) => pub);
+  const sentGifts = mailboxGifts
+    .filter((g) => g.senderHandle === session.handle)
+    .map(({ senderHandle: _omit, ...pub }) => pub);
+
+  return res.json({
+    ok: true,
+    account: session,
+    unreadCount: getUnreadCountFor(session.handle),
+    letters,
+    gifts,
+    sentLetters,
+    sentGifts,
+    giftTypes: MAILBOX_GIFT_TYPES,
+  });
+});
+
+app.post('/api/mailbox/open', (req, res) => {
+  const session = getMailboxSession(req);
+  if (!session) return res.status(401).json({ ok: false, message: 'Please unlock your personal mailbox first.' });
+
+  const body = (req.body ?? {}) as { kind?: unknown; id?: unknown };
+  const kind = body.kind === 'gift' ? 'gift' : body.kind === 'letter' ? 'letter' : null;
+  const id = typeof body.id === 'string' ? body.id.trim() : '';
+  if (!kind || !id) return res.status(400).json({ ok: false, message: 'Invalid mail item.' });
+
+  if (kind === 'letter') {
+    const item = mailboxLetters.find((l) => l.id === id && l.recipientHandle === session.handle);
+    if (!item) return res.status(404).json({ ok: false, message: 'Letter not found in your mailbox.' });
+    item.read = true;
+    const { recipientHandle: _omit, ...pub } = item;
+    return res.json({ ok: true, letter: pub, unreadCount: getUnreadCountFor(session.handle) });
+  } else {
+    const item = mailboxGifts.find((g) => g.id === id && g.recipientHandle === session.handle);
+    if (!item) return res.status(404).json({ ok: false, message: 'Gift not found in your mailbox.' });
+    if (item.unwrapped) {
+      return res.status(409).json({
+        ok: false,
+        alreadyClaimed: true,
+        message: 'This gift has already been unwrapped and claimed.',
+        unreadCount: getUnreadCountFor(session.handle),
+      });
+    }
+    item.unwrapped = true;
+    item.unwrappedAt = new Date().toISOString();
+    const { recipientHandle: _omit, ...pub } = item;
+    return res.json({ ok: true, gift: pub, unreadCount: getUnreadCountFor(session.handle) });
+  }
+});
+
+app.post('/api/mailbox/send', (req, res) => {
+  const session = getMailboxSession(req);
+  if (!session) return res.status(401).json({ ok: false, message: 'Please unlock your personal mailbox first.' });
+  if (isBucketRateLimited(`mbox_send:${session.handle}`, 20, 60_000)) {
+    return res.status(429).json({ ok: false, message: 'You are sending mail very quickly. Please wait a moment.' });
+  }
+
+  const body = (req.body ?? {}) as {
+    recipientHandle?: unknown;
+    kind?: unknown;
+    subject?: unknown;
+    message?: unknown;
+    giftTypeId?: unknown;
+    giftName?: unknown;
+    wrapColor?: unknown;
+    ribbonColor?: unknown;
+    clientRequestId?: unknown;
+  };
+
+  // Duplicate-submission protection scoped per authenticated sender handle
+  const rawReqId = typeof body.clientRequestId === 'string' ? body.clientRequestId.trim().slice(0, 64) : '';
+  const dedupeKey = rawReqId ? `${session.handle}:${rawReqId}` : '';
+  if (dedupeKey && processedSendRequests.has(dedupeKey)) {
+    const cached = processedSendRequests.get(dedupeKey)!;
+    return res.json({ ...cached.payload, duplicateIgnored: true });
+  }
+
+  const recipientHandle = typeof body.recipientHandle === 'string' ? normalizeHandle(body.recipientHandle) : '';
+  const kind = body.kind === 'gift' ? 'gift' : 'letter';
+  const message = typeof body.message === 'string' ? body.message.trim().slice(0, 600) : '';
+
+  if (recipientHandle.length < 2 || recipientHandle.length > 20) {
+    return res.status(400).json({ ok: false, message: 'Enter a valid recipient handle (2–20 chars).' });
+  }
+  if (kind === 'gift' && recipientHandle === session.handle) {
+    return res.status(400).json({ ok: false, message: 'Please pick a friend’s postbox handle to send a wrapped gift.' });
+  }
+  if (!mailboxAccounts.has(recipientHandle)) {
+    return res.status(404).json({
+      ok: false,
+      message: `No mailbox exists yet for @${recipientHandle}. Ask them to unlock their postbox first.`,
+    });
+  }
+  if (!message) {
+    return res.status(400).json({ ok: false, message: 'Write a short note before dropping it in the postbox.' });
+  }
+
+  const now = new Date().toISOString();
+  let createdId = '';
+  if (kind === 'gift') {
+    const requestedTypeId = typeof body.giftTypeId === 'string' ? body.giftTypeId.trim() : '';
+    let selectedType = MAILBOX_GIFT_TYPES[0];
+    if (requestedTypeId) {
+      const found = MAILBOX_GIFT_TYPES.find((t) => t.id === requestedTypeId);
+      if (!found) {
+        return res.status(400).json({ ok: false, message: 'Please choose a valid gift keepsake from the post office catalog.' });
+      }
+      selectedType = found;
+    }
+    const customName =
+      typeof body.giftName === 'string' && body.giftName.trim()
+        ? body.giftName.trim().slice(0, 48)
+        : selectedType.name;
+    createdId = `gft_${crypto.randomUUID().slice(0, 10)}`;
+    mailboxGifts.unshift({
+      id: createdId,
+      recipientHandle,
+      senderHandle: session.handle,
+      senderName: session.displayName,
+      giftTypeId: selectedType.id,
+      giftName: customName,
+      description: selectedType.description,
+      note: message,
+      wrapColor: sanitizeColor(body.wrapColor, selectedType.defaultWrapColor),
+      ribbonColor: sanitizeColor(body.ribbonColor, selectedType.ribbonColor),
+      unwrapped: false,
+      createdAt: now,
+    });
+  } else {
+    const subject = typeof body.subject === 'string' && body.subject.trim()
+      ? body.subject.trim().slice(0, 64)
+      : `Holiday note from ${session.displayName}`;
+    createdId = `ltr_${crypto.randomUUID().slice(0, 10)}`;
+    mailboxLetters.unshift({
+      id: createdId,
+      recipientHandle,
+      senderHandle: session.handle,
+      senderName: session.displayName,
+      subject,
+      body: message,
+      sealColor: '#9c1722',
+      read: false,
+      createdAt: now,
+    });
+  }
+
+  const payload = {
+    ok: true,
+    id: createdId,
+    deliveredTo: recipientHandle,
+    kind,
+    recipientExists: true,
+    unreadCount: getUnreadCountFor(session.handle),
+  };
+
+  if (dedupeKey) {
+    if (processedSendRequests.size >= MAX_SEND_CACHE) {
+      const oldestKey = processedSendRequests.keys().next().value;
+      if (oldestKey) processedSendRequests.delete(oldestKey);
+    }
+    processedSendRequests.set(dedupeKey, { at: Date.now(), payload });
+  }
+
+  return res.json(payload);
 });
 
 // --- Real WebSocket Multiplayer Rooms (No private data ever enters room state!) ---

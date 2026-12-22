@@ -30,7 +30,8 @@ export type ActiveModal =
   | 'giftShop'
   | 'noticeBoard'
   | 'cinema'
-  | 'wishWall';
+  | 'wishWall'
+  | 'mailbox';
 
 export type HeldItemType =
   | null
@@ -132,9 +133,11 @@ export interface AudioSettings {
   musicVolume: number;
   ambienceVolume: number;
   sfxVolume: number;
+  voiceVolume?: number;
   musicEnabled?: boolean;
   ambienceEnabled?: boolean;
   sfxEnabled?: boolean;
+  voiceEnabled?: boolean;
   muted: boolean;
 }
 
@@ -266,6 +269,7 @@ export interface InteractableDef {
     | 'notice_board'
     | 'cinema'
     | 'wish_wall'
+    | 'postbox'
     | 'pet';
   label: string;
   promptAction: string;
@@ -507,6 +511,12 @@ export interface HudSnapshot {
   cafeOrder: CafeOrderProgress | null;
   giftShopOrder?: GiftShopOrderProgress | null;
   activeCarriageIndex?: number;
+  activeTrainSeatIndex?: number;
+  activeTrainSeatCount?: number;
+  activeTrainSeatLabel?: string;
+  snowballReady?: boolean;
+  snowballCount?: number;
+  unreadMailCount?: number;
   trainNextStationName?: string;
   speechBubble: SpeechBubbleState | null;
   doorStates?: Record<string, boolean>;

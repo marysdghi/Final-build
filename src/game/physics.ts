@@ -183,48 +183,65 @@ export function resolveHorizontalCollisions(
   return { x: rx, z: rz };
 }
 
+export interface TrainCollisionSegment {
+  pos: Vec3;
+  yaw: number;
+  halfWidth?: number;
+  minLz?: number;
+  maxLz?: number;
+}
+
 /**
- * Push a player on foot cleanly outside the moving Alpine Express locomotive + 3 carriages.
+ * Push a player on foot cleanly outside the moving Alpine Express locomotive + articulated carriages.
  */
 export function pushOutOfMovingTrain(
   state: PlayerPhysicsState,
   trainPos: Vec3,
   trainYaw: number,
-  playerRadius = 0.42
+  playerRadius = 0.42,
+  segments?: TrainCollisionSegment[]
 ): boolean {
-  if (state.y > trainPos.y + 3.2) return false;
-  // Local train extents: locomotive front at -Z ~ -3.2, tail carriage back at +Z ~ +13.5, half-width ~ 1.25
-  const cos = Math.cos(trainYaw);
-  const sin = Math.sin(trainYaw);
-  const relX = state.x - trainPos.x;
-  const relZ = state.z - trainPos.z;
-  const lx = relX * cos - relZ * sin;
-  const lz = relX * sin + relZ * cos;
+  const hullList: TrainCollisionSegment[] =
+    segments && segments.length > 0
+      ? segments
+      : [{ pos: trainPos, yaw: trainYaw, halfWidth: 1.32, minLz: -3.4, maxLz: 14.2 }];
 
-  const hw = 1.32;
-  const minLz = -3.4;
-  const maxLz = 14.2;
-  const clx = Math.max(-hw, Math.min(lx, hw));
-  const clz = Math.max(minLz, Math.min(lz, maxLz));
-  const dlx = lx - clx;
-  const dlz = lz - clz;
-  const distSq = dlx * dlx + dlz * dlz;
-  if (distSq >= playerRadius * playerRadius) return false;
+  let pushedAny = false;
+  for (const seg of hullList) {
+    if (state.y > seg.pos.y + 3.4) continue;
+    const hw = seg.halfWidth ?? 1.3;
+    const minLz = seg.minLz ?? -2.25;
+    const maxLz = seg.maxLz ?? 2.25;
+    const cos = Math.cos(seg.yaw);
+    const sin = Math.sin(seg.yaw);
+    const relX = state.x - seg.pos.x;
+    const relZ = state.z - seg.pos.z;
+    const lx = relX * cos - relZ * sin;
+    const lz = relX * sin + relZ * cos;
 
-  let pushLx = 0;
-  let pushLz = 0;
-  if (distSq > 1e-8) {
-    const dist = Math.sqrt(distSq);
-    const overlap = playerRadius - dist + 0.08;
-    pushLx = (dlx / dist) * overlap;
-    pushLz = (dlz / dist) * overlap;
-  } else {
-    // Inside train hull — push cleanly sideways away from tracks
-    pushLx = (lx >= 0 ? hw + playerRadius + 0.15 : -hw - playerRadius - 0.15) - lx;
+    const clx = Math.max(-hw, Math.min(lx, hw));
+    const clz = Math.max(minLz, Math.min(lz, maxLz));
+    const dlx = lx - clx;
+    const dlz = lz - clz;
+    const distSq = dlx * dlx + dlz * dlz;
+    if (distSq >= playerRadius * playerRadius) continue;
+
+    let pushLx = 0;
+    let pushLz = 0;
+    if (distSq > 1e-8) {
+      const dist = Math.sqrt(distSq);
+      const overlap = playerRadius - dist + 0.09;
+      pushLx = (dlx / dist) * overlap;
+      pushLz = (dlz / dist) * overlap;
+    } else {
+      // Inside train hull — push cleanly sideways away from tracks
+      pushLx = (lx >= 0 ? hw + playerRadius + 0.16 : -hw - playerRadius - 0.16) - lx;
+    }
+    state.x += pushLx * cos + pushLz * sin;
+    state.z += -pushLx * sin + pushLz * cos;
+    pushedAny = true;
   }
-  state.x += pushLx * cos + pushLz * sin;
-  state.z += -pushLx * sin + pushLz * cos;
-  return true;
+  return pushedAny;
 }
 
 /**

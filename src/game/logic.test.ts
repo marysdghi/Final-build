@@ -20,21 +20,39 @@ import {
   stepPlayerPhysics,
 } from './physics';
 import {
+  ALPINE_MOUNTAIN_BASE_Y,
+  ALPINE_MOUNTAIN_INNER_MIN_R,
+  ALPINE_MOUNTAIN_MAX_CREST_Y,
+  ALPINE_MOUNTAIN_OUTER_BASE_R,
+  ALPINE_MOUNTAIN_PEAKS,
+  ALPINE_TRAIN_HALF_WIDTH,
+  ALPINE_VIADUCT_HALF_WIDTH,
   BUILDINGS,
   buildInteractables,
   buildWorldColliders,
+  COBBLESTONE_LANES,
   DEFAULT_AVATAR,
   DEFAULT_CAMERA_SETTINGS,
+  domeHorizontalRadiusAtY,
   EVERMORE_LOCATIONS,
   EYE_HEIGHT_SEATED,
   EYE_HEIGHT_STANDING,
   getTrainSchedule,
+  getVillageLowGreeneryPositions,
   getVillageTreePositions,
   getZoneNameAt,
+  isInSnowCollectionZone,
   LANDMARK_ARRIVALS,
+  NPC_DEFINITIONS,
+  NPC_VOICE_PROFILES,
+  PINE_FOLIAGE_RADIUS_FACTOR,
+  POSTBOX_LOCATIONS,
   RADIO_PARLOUR_ANCHOR,
   SEAT_ANCHORS,
+  SNOW_COLLECTION_ZONES,
+  TRAIN_STATIONS,
   TRAIN_WAYPOINTS,
+  VILLAGE_LAMP_COORDS,
 } from './worldData';
 import { EMOTE_LIST, patchAvatarField } from './avatarLogic';
 
@@ -102,6 +120,11 @@ test('player cannot walk through fireplace or closed exterior walls', () => {
 
 test('open doorway into Sugarplum Café permits smooth entry', () => {
   const colliders = buildWorldColliders();
+  const cafeDoor = colliders.find((c) => c.isDoor && c.doorId === 'sugarplum_cafe');
+  assert.ok(cafeDoor, 'Sugarplum Café door collider should exist');
+  // Doors start closed for realism; opening permits smooth entry
+  cafeDoor.solidForPlayer = false;
+  cafeDoor.solidForCamera = false;
   // East wall of Sugarplum Café is at x = -12.8 + 4.3 = -8.5 with doorway around z = 3.0
   const inDoor = resolveHorizontalCollisions(-8.5, 0, 3.0, 0.42, colliders);
   assert.ok(Math.abs(inDoor.x - -8.5) < 0.05, `Doorway should remain open, got x=${inDoor.x}`);
@@ -152,21 +175,22 @@ test('train spline loops smoothly and schedule produces sorted valid ETAs', () =
   assert.equal(schedule[0].station.id, 'central');
 });
 
-test('closing a physical door blocks entry and reopening permits smooth passage', () => {
+test('physical doors start closed to block entry and opening permits smooth passage', () => {
   const colliders = buildWorldColliders();
   const cafeDoor = colliders.find((c) => c.isDoor && c.doorId === 'sugarplum_cafe');
   assert.ok(cafeDoor, 'Sugarplum Café door collider should exist');
-  assert.equal(cafeDoor.solidForPlayer, false, 'Door starts open by default');
+  assert.equal(cafeDoor.solidForPlayer, true, 'Door starts closed by default');
+  assert.equal(cafeDoor.solidForCamera, true, 'Closed door blocks camera clipping');
 
-  // Close the door and verify collision pushes player outside doorway
-  cafeDoor.solidForPlayer = true;
+  // Verify closed door pushes player outside doorway
   const blocked = resolveHorizontalCollisions(-8.6, 0, 3.0, 0.42, colliders);
   assert.ok(Math.abs(blocked.x - -8.6) > 0.25, `Closed door must block player, got x=${blocked.x}`);
 
-  // Reopen the door and verify smooth entry again
+  // Open the door and verify smooth entry
   cafeDoor.solidForPlayer = false;
+  cafeDoor.solidForCamera = false;
   const opened = resolveHorizontalCollisions(-8.5, 0, 3.0, 0.42, colliders);
-  assert.ok(Math.abs(opened.x - -8.5) < 0.05, `Reopened door must permit passage, got x=${opened.x}`);
+  assert.ok(Math.abs(opened.x - -8.5) < 0.05, `Opened door must permit passage, got x=${opened.x}`);
 });
 
 test('all 4 enterable buildings have door interactables and 3 tables support item placement', () => {
@@ -274,17 +298,35 @@ test('V3: social emotes align both player and NPC face-to-face and run reciproca
 
 test('V3: Village Guide map renders real railway waypoints and building footprints', async () => {
   const fs = await import('node:fs');
+  const mapSrc = fs.readFileSync(new URL('../components/EnchantedVillageMap.tsx', import.meta.url), 'utf8');
   const modalSrc = fs.readFileSync(new URL('../components/GameModals.tsx', import.meta.url), 'utf8');
-  assert.ok(modalSrc.includes('TRAIN_WAYPOINTS'), 'Map modal must plot real TRAIN_WAYPOINTS');
-  assert.ok(modalSrc.includes('BUILDINGS'), 'Map modal must plot real BUILDINGS footprints');
+  assert.ok(modalSrc.includes('<EnchantedVillageMap'), 'GameModals must mount EnchantedVillageMap');
+  assert.ok(mapSrc.includes('TRAIN_WAYPOINTS'), 'EnchantedVillageMap must plot real TRAIN_WAYPOINTS');
+  assert.ok(mapSrc.includes('BUILDINGS'), 'EnchantedVillageMap must plot real BUILDINGS footprints');
 });
 
 test('V3: buildings use distinct English village silhouettes and Central Station landmark', async () => {
   const fs = await import('node:fs');
   const vbSrc = fs.readFileSync(new URL('./builders/villageBuilder.ts', import.meta.url), 'utf8');
-  for (const style of ['victorian', 'timber', 'chalet', 'shop', 'station']) {
-    assert.ok(vbSrc.includes(`b.style === '${style}'`), `Missing distinct architectural treatment for style '${style}'`);
+  for (const id of [
+    'sugarplum_cafe',
+    'the_hearth',
+    'secret_post',
+    'santas_workshop',
+    'house_w1',
+    'house_w2',
+    'house_nw1',
+    'house_sw1',
+    'house_s1',
+    'house_e1',
+    'house_e2',
+    'house_ne1',
+    'house_n1',
+    'house_mid_w',
+  ]) {
+    assert.ok(vbSrc.includes(`b.id === '${id}'`), `Missing distinct architectural reconstruction for '${id}'`);
   }
+  assert.ok(vbSrc.includes(`b.style === 'station'`), `Missing distinct architectural treatment for style 'station'`);
   assert.ok(vbSrc.includes('CENTRAL STATION'), 'Central Station landmark fascia sign must exist');
 });
 
@@ -433,7 +475,7 @@ test('V5: café seats align to chairs and 3D Cinema Auditorium has 3 looping sho
   assert.equal(getZoneNameAt(120, 0), 'Cinema Auditorium');
 
   const { CINEMA_FILMS } = await import('./builders/cinemaAuditorium');
-  assert.equal(CINEMA_FILMS.length, 3, 'Cinema must include 3 original animated Christmas short films');
+  assert.equal(CINEMA_FILMS.length, 5, 'Cinema must include 5 original animated Christmas short films');
   assert.ok(CINEMA_FILMS.every((f) => f.durationSec === 12), 'Each cinema film must be a 12-second looping short');
 
   const fs = await import('node:fs');
@@ -563,7 +605,10 @@ test('Targeted Fix: Radio Room canonical arrival aligns with physical pavilion, 
 
   // Confirm one-click map handler still navigates and closes without second confirm step
   const modalSrc = fs.readFileSync(new URL('../components/GameModals.tsx', import.meta.url), 'utf8');
-  assert.ok(modalSrc.includes('onClick={() => goTo(lm)}'), 'Map pins and legend entries must call one-click goTo');
+  const mapSrc = fs.readFileSync(new URL('../components/EnchantedVillageMap.tsx', import.meta.url), 'utf8');
+  assert.ok(mapSrc.includes('handleTravel(lm)'), 'Map markers and directory entries must call handleTravel');
+  assert.ok(mapSrc.includes('onNavigate(lm)'), 'handleTravel must invoke real onNavigate handler');
+  assert.ok(modalSrc.includes('onNavigate={goTo}'), 'GameModals must wire goTo into EnchantedVillageMap');
   assert.ok(modalSrc.includes('onTeleport(lm.x, lm.z, lm.yaw, lm.name);\n            onClose();'), 'goTo must immediately teleport and close modal');
 });
 
@@ -594,18 +639,490 @@ test('Targeted Fix: reusable canonical-to-interactable consistency check across 
   }
 });
 
-test('Main Menu Refinement: preserves existing globe assembly and keeps exact subtitle & handlers', async () => {
+test('Main Menu Refinement: preserves existing globe assembly and keeps minimal luxury fireplace backdrop', async () => {
   const fs = await import('node:fs');
   const gbSrc = fs.readFileSync(new URL('./builders/globeBuilder.ts', import.meta.url), 'utf8');
   assert.ok(gbSrc.includes('evermore_globe_moving_root') && gbSrc.includes('evermore_static_parlor'), 'Globe and static parlor separation must stay intact');
   assert.ok(gbSrc.includes('textures.medallion') && gbSrc.includes('makePleatedLoop') && gbSrc.includes('makeNotchedTail'), 'Red velvet bow & snowflake medallion must remain untouched');
   assert.ok(gbSrc.includes('domeUniforms') && gbSrc.includes('uRimColor'), 'Optical Fresnel glass dome shader must remain untouched');
-  assert.ok(gbSrc.includes('evermore_window_left') && gbSrc.includes('evermore_fireplace_glow'), 'Refined landing backdrop must place cool window on left and subtle fireplace glow on right');
+  assert.ok(gbSrc.includes('evermore_fireplace') && gbSrc.includes('evermore_fireplace_glow'), 'Minimal luxury backdrop must feature a single softly glowing fireplace');
+  for (const forbidden of ['evermore_window_left', 'evermore_study_books', 'evermore_study_candle', 'evermore_distant_tree', 'dustPoints', 'throwGroup']) {
+    assert.ok(!gbSrc.includes(forbidden), `Minimal luxury main menu must not contain '${forbidden}'`);
+  }
 
   const appSrc = fs.readFileSync(new URL('../App.tsx', import.meta.url), 'utf8');
   assert.ok(appSrc.includes('A Little World of Christmas Magic'), 'Exact subtitle must be preserved');
   assert.ok(appSrc.includes('engineRef.current?.enterVillage()'), 'Enter Evermore handler must be preserved');
   assert.ok(appSrc.includes('engineRef.current?.shakeGlobe()'), 'Shake Globe handler must be preserved');
+});
+
+test('World Refinement: octagonal Grand Tree collision, dense railway corridor & solid cinema seats', () => {
+  const cols = buildWorldColliders();
+  // Grand Christmas Tree has octagonal core + 45-degree rotated collider
+  const treeCore = cols.find((c) => c.id === 'tree_trunk');
+  const treeDiag = cols.find((c) => c.id === 'tree_trunk_diag');
+  assert.ok(treeCore && treeDiag, 'Grand Tree must have octagonal paired colliders');
+  const treeHit = resolveHorizontalCollisions(0, 0, 1.5, 0.42, cols);
+  assert.ok(Math.hypot(treeHit.x, treeHit.z) >= 2.6, `Player must be pushed clearly outside Grand Tree lower skirt (got r=${Math.hypot(treeHit.x, treeHit.z).toFixed(2)})`);
+
+  // Dense spline-aligned railway corridor colliders block standing on rails around the loop
+  const trackCols = cols.filter((c) => c.id.startsWith('track_'));
+  assert.ok(trackCols.length >= 60, `Expected dense railway colliders (>=60), got ${trackCols.length}`);
+  const onRail = resolveHorizontalCollisions(-3.0, 0, 28.5, 0.42, cols);
+  assert.ok(Math.hypot(onRail.x + 3.0, onRail.z - 28.5) > 0.6, 'Player must be pushed cleanly off ground-level railway tracks');
+
+  // Cinema seat row colliders block standing/jumping on top of cushions while keeping aisle walkable
+  const cinRows = cols.filter((c) => c.id.startsWith('cin_row'));
+  assert.equal(cinRows.length, 4, 'Expected 4 cinema seat row colliders');
+  for (const r of cinRows) {
+    assert.ok(r.maxY >= 2.5, `Cinema seat row ${r.id} must block jumping on top (maxY=${r.maxY})`);
+  }
+  const aisle = resolveHorizontalCollisions(120, 0, -0.6, 0.42, cols);
+  assert.ok(Math.abs(aisle.x - 120) < 0.05, 'Central cinema aisle must stay unobstructed');
+
+  // Articulated moving-train collision supports individual carriage poses
+  const p = {
+    x: 10,
+    y: 0,
+    z: 0,
+    vx: 0,
+    vy: 0,
+    vz: 0,
+    yaw: 0,
+    isGrounded: true,
+    isSeated: false,
+    activeSeatId: null,
+    isOnIce: false,
+    isRunning: false,
+    speed: 0,
+    walkDistance: 0,
+    justLandedStrength: 0,
+  };
+  const pushed = pushOutOfMovingTrain(p, { x: 0, y: 0, z: 0 }, 0, 0.42, [
+    { pos: { x: 0, y: 0, z: 0 }, yaw: 0, halfWidth: 1.28, minLz: -2.9, maxLz: 2.5 },
+    { pos: { x: 10, y: 0, z: 0 }, yaw: 0, halfWidth: 1.28, minLz: -2.3, maxLz: 2.3 },
+  ]);
+  assert.equal(pushed, true, 'Articulated carriage segment must push overlapping player cleanly outside');
+  assert.ok(Math.abs(p.x - 10) >= 1.6, 'Player must be displaced outside articulated carriage width');
+});
+
+test('World Refinement: solid mountains, luxury train window seats, 5 cinema films, snowballs & postboxes', async () => {
+  const fs = await import('node:fs');
+  const vbSrc = fs.readFileSync(new URL('./builders/villageBuilder.ts', import.meta.url), 'utf8');
+  assert.ok(vbSrc.includes('Outer backside face') && vbSrc.includes('addEndCap'), 'Alpine mountains must be closed solid 3D massifs');
+  assert.ok(vbSrc.includes('carriageSeatAnchors') && vbSrc.includes('lookYawLocal'), 'Train must expose individual window-side seat anchors');
+  assert.ok(vbSrc.includes('POSTBOX_LOCATIONS') && vbSrc.includes('goldBand'), 'Victorian pillar postboxes must be placed around the village');
+
+  const cinSrc = fs.readFileSync(new URL('./builders/cinemaAuditorium.ts', import.meta.url), 'utf8');
+  assert.ok(cinSrc.includes("'traveling_letter'") && cinSrc.includes("'santas_workshop_eve'"), 'Cinema must include 5 original animated Christmas short films');
+  assert.equal((cinSrc.match(/durationSec: 12/g) || []).length, 5, 'CINEMA_FILMS must define 5 films');
+
+  const engSrc = fs.readFileSync(new URL('./EvermoreEngine.ts', import.meta.url), 'utf8');
+  assert.ok(engSrc.includes('scoopSnowball') && engSrc.includes('throwSnowball') && engSrc.includes('launchNpcReturnSnowball'), 'Engine must implement real 3D snowball projectiles & NPC return throws');
+  assert.ok(engSrc.includes('selectTrainSeat') && engSrc.includes('selectCinemaFilm'), 'Engine must support switching train window seats and selecting all 5 cinema films');
+
+  const srvSrc = fs.readFileSync(new URL('../../server.ts', import.meta.url), 'utf8');
+  assert.ok(srvSrc.includes('/api/mailbox/session') && srvSrc.includes('/api/mailbox/open') && srvSrc.includes('scryptSync'), 'Server must provide isolated scrypt-hashed personal mailbox routes');
+
+  const cols = buildWorldColliders();
+  const inters = buildInteractables();
+  assert.equal(cols.filter((c) => c.id.startsWith('col_pb_')).length, 3, 'All 3 Victorian postboxes must have solid colliders');
+  assert.equal(inters.filter((i) => i.kind === 'postbox').length, 3, 'All 3 Victorian postboxes must be interactable');
+});
+
+test('Alpine Express railway has zero intersection with mountains, peaks, buildings & stays inside glass dome', () => {
+  const SAMPLES = 240;
+  let maxTrackOuterR = 0;
+  let minBuildingGap = Infinity;
+  let minPostboxGap = Infinity;
+
+  for (let i = 0; i < SAMPLES; i++) {
+    const t = i / SAMPLES;
+    const { pos } = getTrainSplinePosition(TRAIN_WAYPOINTS, t);
+    const r = Math.hypot(pos.x, pos.z);
+    const outerR = r + ALPINE_VIADUCT_HALF_WIDTH;
+    if (outerR > maxTrackOuterR) maxTrackOuterR = outerR;
+
+    assert.ok(
+      r + ALPINE_TRAIN_HALF_WIDTH < ALPINE_MOUNTAIN_INNER_MIN_R - 1.0,
+      `Train carriage must clear mountain massif at t=${t.toFixed(3)} (r=${r.toFixed(2)}, innerMin=${ALPINE_MOUNTAIN_INNER_MIN_R})`
+    );
+    assert.ok(
+      outerR < ALPINE_MOUNTAIN_INNER_MIN_R - 0.8,
+      `Viaduct parapet must clear mountain massif at t=${t.toFixed(3)} (outerR=${outerR.toFixed(2)}, innerMin=${ALPINE_MOUNTAIN_INNER_MIN_R})`
+    );
+
+    for (const b of BUILDINGS) {
+      const dx = pos.x - b.centerX;
+      const dz = pos.z - b.centerZ;
+      const c = Math.cos(-(b.rotationY ?? 0));
+      const s = Math.sin(-(b.rotationY ?? 0));
+      const lx = dx * c - dz * s;
+      const lz = dx * s + dz * c;
+      const cx = Math.max(-b.width / 2, Math.min(b.width / 2, lx));
+      const cz = Math.max(-b.depth / 2, Math.min(b.depth / 2, lz));
+      const d = Math.hypot(lx - cx, lz - cz);
+      if (d < minBuildingGap) minBuildingGap = d;
+      assert.ok(
+        d >= ALPINE_VIADUCT_HALF_WIDTH + 0.5,
+        `Railway at t=${t.toFixed(3)} too close to building ${b.id} (${d.toFixed(2)}m)`
+      );
+    }
+
+    for (const pb of POSTBOX_LOCATIONS) {
+      const d = Math.hypot(pos.x - pb.x, pos.z - pb.z);
+      if (d < minPostboxGap) minPostboxGap = d;
+      assert.ok(d >= 4.0, `Postbox ${pb.id} must sit well clear of railway (${d.toFixed(2)}m)`);
+    }
+  }
+
+  // Every secondary sculpted Alpine peak must sit outside the massif inner line AND inside the glass dome
+  for (const ps of ALPINE_MOUNTAIN_PEAKS) {
+    const innerToe = ps.r - ps.radialRadius;
+    const outerToe = ps.r + ps.radialRadius;
+    const apexY = ALPINE_MOUNTAIN_BASE_Y + ps.height;
+    assert.ok(
+      innerToe >= ALPINE_MOUNTAIN_INNER_MIN_R,
+      `Peak at angle ${ps.angle.toFixed(2)} inner toe ${innerToe.toFixed(2)} intrudes inside ${ALPINE_MOUNTAIN_INNER_MIN_R}`
+    );
+    assert.ok(
+      outerToe <= domeHorizontalRadiusAtY(ALPINE_MOUNTAIN_BASE_Y) - 0.3,
+      `Peak outer toe ${outerToe.toFixed(2)} exceeds glass dome base radius`
+    );
+    assert.ok(
+      ps.r <= domeHorizontalRadiusAtY(apexY) - 0.3,
+      `Peak apex (${ps.r.toFixed(2)}, y=${apexY.toFixed(2)}) exceeds glass dome wall (${domeHorizontalRadiusAtY(apexY).toFixed(2)})`
+    );
+  }
+
+  // Massif outer toe & max crest stay inside the crystal glass dome
+  assert.ok(ALPINE_MOUNTAIN_OUTER_BASE_R <= domeHorizontalRadiusAtY(ALPINE_MOUNTAIN_BASE_Y) - 0.3);
+  assert.ok(ALPINE_MOUNTAIN_MAX_CREST_Y <= 21.0);
+  assert.ok(maxTrackOuterR < ALPINE_MOUNTAIN_INNER_MIN_R - 0.8);
+  assert.ok(minBuildingGap >= 2.0, `Expected comfortable building clearance, got ${minBuildingGap.toFixed(2)}m`);
+  assert.ok(minPostboxGap >= 4.0, `Expected comfortable postbox clearance, got ${minPostboxGap.toFixed(2)}m`);
+
+  // Every station declared coordinate aligns with the exact railway spline at station.t
+  for (const st of TRAIN_STATIONS) {
+    const sp = getTrainSplinePosition(TRAIN_WAYPOINTS, st.t).pos;
+    const err = Math.hypot(sp.x - st.x, sp.y - st.y, sp.z - st.z);
+    assert.ok(err < 0.25, `Station ${st.id} coordinate drifted from spline by ${err.toFixed(2)}m`);
+  }
+});
+
+test('Unified private mailbox access points & backend safety contracts', async () => {
+  const fs = await import('node:fs');
+  const appSrc = fs.readFileSync(new URL('../App.tsx', import.meta.url), 'utf8');
+  const mapSrc = fs.readFileSync(new URL('../components/EnchantedVillageMap.tsx', import.meta.url), 'utf8');
+  const mailSrc = fs.readFileSync(new URL('../components/MailboxModal.tsx', import.meta.url), 'utf8');
+  const srvSrc = fs.readFileSync(new URL('../../server.ts', import.meta.url), 'utf8');
+
+  assert.equal(POSTBOX_LOCATIONS.length, 3, 'Exactly 3 Victorian postboxes must exist');
+  assert.ok(appSrc.includes('Post Office') && appSrc.includes('unreadMailCount'), 'Main menu must show permanent Post Office item with unread counter');
+  assert.ok(appSrc.includes('onOpenMailbox={() => openModal(\'mailbox\')}'), 'Map must open the unified MailboxModal');
+  assert.ok(mapSrc.includes('POSTBOX_LOCATIONS.map') && mapSrc.includes('onOpenMailbox'), 'EnchantedVillageMap must render clickable postbox icons');
+  assert.ok(mailSrc.includes('sentLetters') && mailSrc.includes('clientRequestId') && mailSrc.includes('alreadyClaimed'), 'MailboxModal must wire Sent history, idempotency, and duplicate-claim safety');
+  assert.ok(srvSrc.includes('sentLetters') && srvSrc.includes('sentGifts') && srvSrc.includes('senderHandle: session.handle'), 'Server must track senderHandle and return sent mail');
+  assert.ok(srvSrc.includes('alreadyClaimed: true') && srvSrc.includes('res.status(409)'), 'Server must reject duplicate gift unwrapping with HTTP 409');
+  assert.ok(srvSrc.includes('processedSendRequests') && srvSrc.includes('!mailboxAccounts.has(recipientHandle)'), 'Server must guard send idempotency and strictly validate recipient existence');
+});
+
+test('Gameplay Overhaul: Grand Tree fence blocks player & NPCs, NPC routes stay outside fence', () => {
+  const cols = buildWorldColliders();
+  for (let i = 0; i < 16; i++) {
+    const ang = (i / 16) * Math.PI * 2;
+    const pushed = resolveHorizontalCollisions(Math.cos(ang) * 3.2, 0, Math.sin(ang) * 3.2, 0.38, cols);
+    const r = Math.hypot(pushed.x, pushed.z);
+    assert.ok(r >= 4.0, `Grand Tree fence leaked at angle ${i} (pushed r=${r.toFixed(2)})`);
+  }
+  // Walkable promenade outside fence remains unobstructed
+  const outside = resolveHorizontalCollisions(0, 0, 5.7, 0.38, cols);
+  assert.ok(Math.abs(outside.z - 5.7) < 0.05, `Square promenade at r=5.7 must remain walkable (got z=${outside.z})`);
+
+  // Every NPC patrol route waypoint stays clear of the Grand Tree protective fence
+  for (const npc of NPC_DEFINITIONS) {
+    for (const pt of npc.route) {
+      const r = Math.hypot(pt.x, pt.z);
+      assert.ok(r >= 4.45, `NPC ${npc.id} waypoint (${pt.x}, ${pt.z}) intrudes inside Grand Tree fence (r=${r.toFixed(2)})`);
+    }
+  }
+});
+
+test('Gameplay Overhaul: TPP camera prevents head/wall clipping and solidifies trees for camera', () => {
+  const cols = buildWorldColliders();
+  const pineCols = cols.filter((c) => c.id.startsWith('pine_'));
+  assert.ok(pineCols.length >= 10 && pineCols.every((c) => c.solidForCamera), 'All pine trunks must block camera clipping');
+  const pbCols = cols.filter((c) => c.id.startsWith('col_pb_'));
+  assert.ok(pbCols.length === 3 && pbCols.every((c) => c.solidForCamera), 'All postboxes must block camera clipping');
+
+  // Place a solid wall right behind the player — camera must stop in front of wall AND auto-hide body to prevent head clipping
+  const wall = [{ id: 'test_back_wall', minX: -5, maxX: 5, minY: 0, maxY: 4, minZ: 0.72, maxZ: 1.0, solidForPlayer: true, solidForCamera: true }];
+  const rig = createCameraRigState('TPP', 0);
+  const player = createPlayerState(0, 0, 0, 0);
+  const frame = computeDualCameraFrame(rig, player, 0, true, false, false, DEFAULT_CAMERA_SETTINGS, wall, 0.05);
+  assert.ok(frame.position.z < 0.72, `Camera must stay in front of back wall (got z=${frame.position.z.toFixed(2)})`);
+  assert.equal(frame.hideLocalBody, true, 'Compressed TPP camera must hide local mesh to prevent clipping inside head');
+});
+
+test('Gameplay Overhaul: smooth railway slope (<=16% grade) and tangent-aligned viaduct', async () => {
+  let maxGrade = 0;
+  const samples = 400;
+  for (let i = 0; i < samples; i++) {
+    const a = getTrainSplinePosition(TRAIN_WAYPOINTS, i / samples).pos;
+    const b = getTrainSplinePosition(TRAIN_WAYPOINTS, (i + 1) / samples).pos;
+    const h = Math.hypot(b.x - a.x, b.z - a.z);
+    if (h > 0) maxGrade = Math.max(maxGrade, (Math.abs(b.y - a.y) / h) * 100);
+  }
+  assert.ok(maxGrade <= 16, `Railway max grade too steep: ${maxGrade.toFixed(2)}%`);
+
+  const fs = await import('node:fs');
+  const vbSrc = fs.readFileSync(new URL('./builders/villageBuilder.ts', import.meta.url), 'utf8');
+  assert.ok(vbSrc.includes('spanCount = 72') && vbSrc.includes('segG.lookAt(targetLook)'), 'Viaduct must use high-density tangent-aligned sloped segments (zero stairs)');
+});
+
+test('Gameplay Overhaul: snow zone gating, TPP/FPP action poses, NPC voice profiles, and storybook menu', async () => {
+  assert.ok(SNOW_COLLECTION_ZONES.length >= 4, 'Must define designated snow-play collection zones');
+  assert.equal(isInSnowCollectionZone(0, 7), null, 'Cobblestone square must reject snowball scooping');
+  assert.equal(isInSnowCollectionZone(11.2, 13.6), null, 'Frozen pond ice must reject snowball scooping');
+  assert.ok(isInSnowCollectionZone(-3.2, 16.5), 'Snowman Garden must allow snowball scooping');
+  assert.ok(isInSnowCollectionZone(-22.5, 10.5), 'Whispering Pines clearing must allow snowball scooping');
+
+  for (const npc of NPC_DEFINITIONS) {
+    assert.ok(NPC_VOICE_PROFILES[npc.id], `Missing voice profile for NPC ${npc.id}`);
+  }
+  assert.ok(NPC_VOICE_PROFILES.santa, 'Missing voice profile for Santa');
+
+  const fs = await import('node:fs');
+  const avatarSrc = fs.readFileSync(new URL('./builders/avatarBuilder.ts', import.meta.url), 'utf8');
+  for (const pose of ['scoop', 'throw_windup', 'throw_release', 'pet']) {
+    assert.ok(avatarSrc.includes(`actionPose === '${pose}'`), `Missing ${pose} pose in avatarBuilder.ts`);
+  }
+  assert.ok(avatarSrc.includes('handSnowball') && avatarSrc.includes('fpSnowball'), 'Both TPP and FPP rigs must render held snowballs');
+
+  const engineSrc = fs.readFileSync(new URL('./EvermoreEngine.ts', import.meta.url), 'utf8');
+  assert.ok(engineSrc.includes('resolveHorizontalCollisions(nx, tgt.y, nz, 0.38, this.colliders)'), 'NPCs must obey solid world colliders');
+  assert.ok(engineSrc.includes('this.audio.speakDialogue('), 'Engine must trigger NPC voice dialogue');
+  assert.ok(engineSrc.includes('isInSnowCollectionZone'), 'Engine must enforce snow-play zone collection');
+
+  const appSrc = fs.readFileSync(new URL('../App.tsx', import.meta.url), 'utf8');
+  for (const hex of ['#F4E8D0', '#762536', '#254B3A', '#C6A15B', '#F9F8F3']) {
+    assert.ok(appSrc.includes(hex), `Categorized menu must use requested palette color ${hex}`);
+  }
+  for (const label of ['Main Menu', 'Social', 'Settings', 'Other']) {
+    assert.ok(appSrc.includes(label), `Categorized menu must include section ${label}`);
+  }
+});
+
+test('Enchanted Village Map Redesign: palette, all 16 destinations, zoom/pan/pinch, and search', async () => {
+  const fs = await import('node:fs');
+  const mapSrc = fs.readFileSync(new URL('../components/EnchantedVillageMap.tsx', import.meta.url), 'utf8');
+  for (const hex of ['#F7EBD5', '#762638', '#244A38', '#C5A267', '#FFFDF7', '#A8C6D5']) {
+    assert.ok(mapSrc.includes(hex), `EnchantedVillageMap must use atlas palette color ${hex}`);
+  }
+  assert.ok(mapSrc.includes('ENCHANTED VILLAGE MAP'), 'Must render exact atlas heading');
+  assert.ok(mapSrc.includes('Discover the magic of Evermore.'), 'Must render exact atlas subtitle');
+  assert.ok(mapSrc.includes('Drag to explore · Pinch to zoom'), 'Must include subtle atlas navigation hint');
+  assert.ok(mapSrc.includes('data-testid="map-floating-card"'), 'Must render floating parchment location card');
+  assert.ok(mapSrc.includes('data-testid="map-drawer-toggle"') && mapSrc.includes('drawerOpen'), 'Mobile must use collapsible directory drawer');
+  assert.equal(EVERMORE_LOCATIONS.length, 16, 'Must retain all 16 canonical destinations');
+  for (const loc of EVERMORE_LOCATIONS) {
+    assert.ok(mapSrc.includes(`${loc.id}:`), `Missing MARKER_OFFSETS entry for ${loc.id}`);
+    assert.ok(mapSrc.includes(`case '${loc.id}':`), `Missing unique icon/thumbnail branch for ${loc.id}`);
+  }
+  assert.ok(mapSrc.includes('LocationThumbnail'), 'Must include unique SVG miniature thumbnails');
+  assert.ok(mapSrc.includes('onWheel') && mapSrc.includes('touch-none'), 'Must support wheel zoom and touch-none pan/pinch');
+  assert.ok(mapSrc.includes('searchQuery') || mapSrc.includes('Search'), 'Must include destination search filter');
+  assert.ok(mapSrc.includes('handleTravel'), 'Must route markers, directory rows, and Visit CTA through handleTravel');
+});
+
+test('Mobile HUD Overhaul: safe-area top bar, unified contextual card, and icon-only controls', async () => {
+  const fs = await import('node:fs');
+  const appSrc = fs.readFileSync(new URL('../App.tsx', import.meta.url), 'utf8');
+  const mobileSrc = fs.readFileSync(new URL('../components/MobileControls.tsx', import.meta.url), 'utf8');
+
+  assert.ok(appSrc.includes('data-testid="hud-location-pill"'), 'Top-left frosted-parchment info pill must exist');
+  assert.ok(appSrc.includes('data-testid="mobile-top-controls"'), 'Mobile 3-control quick bar must exist');
+  assert.ok(appSrc.includes('data-testid="mobile-camera-toggle"'), 'Camera toggle must live in mobile top bar');
+  assert.ok(appSrc.includes('data-testid="mobile-map-btn"'), 'Map button must live in mobile top bar');
+  assert.ok(appSrc.includes('data-testid="mobile-menu-btn"'), 'Menu button must live in mobile top bar');
+  assert.ok(appSrc.includes('data-testid="contextual-interaction-card"'), 'Unified contextual interaction card must exist');
+  assert.ok(appSrc.includes('env(safe-area-inset-top)') && appSrc.includes('env(safe-area-inset-bottom)'), 'HUD must respect safe-area insets');
+
+  assert.ok(mobileSrc.includes('Footprints'), 'Run toggle must use Footprints icon instead of text label');
+  assert.ok(!mobileSrc.includes('>Run<') && !mobileSrc.includes('Run\n'), 'Mobile Run button must be icon-only');
+  assert.ok(!mobileSrc.includes('mobile-camera-toggle'), 'Duplicate camera button must be removed from bottom-right controls');
+  assert.ok(mobileSrc.includes('touch-none') && mobileSrc.includes('DEAD_ZONE'), 'Joystick must keep touch-none and DEAD_ZONE');
+  assert.ok(mobileSrc.includes('pointer-events-none') && mobileSrc.includes('onLostPointerCapture'), 'Joystick knob must not steal pointer events');
+  assert.ok(mobileSrc.includes('pointercancel'), 'MobileControls must handle pointercancel cleanup');
+  assert.ok(mobileSrc.includes('isCompactLandscape') && mobileSrc.includes('grid-cols-2'), 'MobileControls must adapt to landscape and keep fixed 2x2 thumb arc');
+  assert.ok(appSrc.includes('evermore-mobile-context-card') && appSrc.includes('--evermore-portrait-bottom'), 'Contextual card must use responsive CSS positioning without overriding desktop');
+  assert.ok(appSrc.includes('Ring the Bell') && appSrc.includes('Read Letter') && appSrc.includes('Open Gift'), 'Primary action button must show rich contextual labels');
+  assert.ok(appSrc.includes('HollyCornerAccent'), 'Top HUD and contextual card must include delicate holly accents');
+  const cssSrc = fs.readFileSync(new URL('../index.css', import.meta.url), 'utf8');
+  assert.ok(cssSrc.includes('orientation: landscape') && cssSrc.includes('evermore-hud-slide-up'), 'CSS must handle landscape mobile card slot and entrance animation');
+});
+
+test('Final Audit Hardening: frustum whisker camera, train collider, rate limits, waypoint pill & audio/gift links', async () => {
+  const fs = await import('node:fs');
+  const camSrc = fs.readFileSync(new URL('./cameraLogic.ts', import.meta.url), 'utf8');
+  assert.ok(camSrc.includes('sampleOffsets') && camSrc.includes('whisker'), 'Camera obstruction sweep must sample near-plane corner whiskers');
+
+  const engSrc = fs.readFileSync(new URL('./EvermoreEngine.ts', import.meta.url), 'utf8');
+  assert.ok(engSrc.includes('seatWorldPos') && engSrc.includes('this.colliders'), 'Train ride camera must use real world colliders and clean seat framing');
+  assert.ok(!engSrc.includes('camFrame.position.y + 0.5'), 'Train TPP camera must not force a rogue +0.5 roof-clipping offset');
+
+  const srvSrc = fs.readFileSync(new URL('../../server.ts', import.meta.url), 'utf8');
+  for (const key of ['post:${ip}', 'owner:${ip}', 'mbox_auth:${ip}', 'mbox_send:${session.handle}']) {
+    assert.ok(srvSrc.includes(key), `Server must apply sliding-window rate limiter key ${key}`);
+  }
+
+  const appSrc = fs.readFileSync(new URL('../App.tsx', import.meta.url), 'utf8');
+  assert.ok(appSrc.includes('data-testid="waypoint-compass-pill"'), 'App must render compact on-screen waypoint compass pill');
+  assert.ok(appSrc.includes('{!hud.isOnTrain &&'), 'Desktop bottom hint strip must hide when train ride card is active');
+
+  const modalSrc = fs.readFileSync(new URL('../components/GameModals.tsx', import.meta.url), 'utf8');
+  assert.ok(modalSrc.includes('Send to a Friend’s Postbox'), 'Workshop must link directly to private player-to-player gift postbox');
+  assert.ok(modalSrc.includes('Voices:') && modalSrc.includes('Local view'), 'Gramophone must expose independent NPC Voice controls and Settings must label local view controls');
+});
+
+test('Final Verification: zero TPP camera penetrations across all 16 destinations x 16 yaw angles', () => {
+  const cols = buildWorldColliders();
+  for (const loc of EVERMORE_LOCATIONS) {
+    const player = createPlayerState(loc.x, 0, loc.z, loc.yaw);
+    for (let i = 0; i < 16; i++) {
+      const yaw = (i / 16) * Math.PI * 2;
+      const rig = createCameraRigState('TPP', yaw);
+      const frame = computeDualCameraFrame(rig, player, 0, true, false, false, DEFAULT_CAMERA_SETTINGS, cols, 0.05);
+      for (const box of cols) {
+        if (!box.solidForCamera) continue;
+        const inside =
+          frame.position.x > box.minX + 0.02 &&
+          frame.position.x < box.maxX - 0.02 &&
+          frame.position.y > box.minY + 0.02 &&
+          frame.position.y < box.maxY - 0.02 &&
+          frame.position.z > box.minZ + 0.02 &&
+          frame.position.z < box.maxZ - 0.02;
+        assert.equal(
+          inside,
+          false,
+          `Camera penetrated ${box.id} at ${loc.id} yaw=${yaw.toFixed(2)} cam=(${frame.position.x.toFixed(2)},${frame.position.y.toFixed(2)},${frame.position.z.toFixed(2)})`
+        );
+      }
+    }
+  }
+});
+
+test('Physical World Spacing Redesign: zero foliage/building/railway overlaps and generous pedestrian lanes', () => {
+  const trees = getVillageTreePositions();
+  assert.ok(trees.length >= 40 && trees.length <= 65, `Expected balanced 40-65 scenic pines, got ${trees.length}`);
+
+  const trackPts = Array.from({ length: 360 }, (_, i) => getTrainSplinePosition(TRAIN_WAYPOINTS, i / 360).pos);
+  const distToTrack = (x: number, z: number) => {
+    let best = Infinity;
+    for (const p of trackPts) best = Math.min(best, Math.hypot(x - p.x, z - p.z));
+    return best;
+  };
+  const distPointToOBB = (x: number, z: number, b: (typeof BUILDINGS)[number]) => {
+    const dx = x - b.centerX;
+    const dz = z - b.centerZ;
+    const ry = b.rotationY ?? 0;
+    const lx = dx * Math.cos(ry) - dz * Math.sin(ry);
+    const lz = dx * Math.sin(ry) + dz * Math.cos(ry);
+    const ox = Math.abs(lx) - b.width / 2;
+    const oz = Math.abs(lz) - b.depth / 2;
+    return ox > 0 || oz > 0 ? Math.hypot(Math.max(ox, 0), Math.max(oz, 0)) : Math.max(ox, oz);
+  };
+
+  for (let i = 0; i < trees.length; i++) {
+    const [tx, tz, s] = trees[i];
+    const fr = PINE_FOLIAGE_RADIUS_FACTOR * s;
+    const trackClear = distToTrack(tx, tz) - fr - ALPINE_VIADUCT_HALF_WIDTH;
+    assert.ok(trackClear >= 0.5, `Pine #${i} (${tx}, ${tz}) foliage intrudes near viaduct (${trackClear.toFixed(2)}m)`);
+    for (const b of BUILDINGS) {
+      const bClear = distPointToOBB(tx, tz, b) - fr;
+      assert.ok(bClear >= 0.9, `Pine #${i} (${tx}, ${tz}) foliage too close to ${b.id} (${bClear.toFixed(2)}m)`);
+    }
+    for (let j = i + 1; j < trees.length; j++) {
+      const d = Math.hypot(tx - trees[j][0], tz - trees[j][1]);
+      assert.ok(d >= 3.0, `Pines #${i} and #${j} too close (${d.toFixed(2)}m)`);
+    }
+  }
+
+  for (let i = 0; i < BUILDINGS.length; i++) {
+    for (let j = i + 1; j < BUILDINGS.length; j++) {
+      const a = BUILDINGS[i];
+      const b = BUILDINGS[j];
+      const rya = a.rotationY ?? 0;
+      const ryb = b.rotationY ?? 0;
+      let minGap = Infinity;
+      for (let u = -1; u <= 1; u += 0.25) {
+        for (let v = -1; v <= 1; v += 0.25) {
+          const lx = (u * a.width) / 2;
+          const lz = (v * a.depth) / 2;
+          minGap = Math.min(minGap, distPointToOBB(a.centerX + lx * Math.cos(rya) + lz * Math.sin(rya), a.centerZ - lx * Math.sin(rya) + lz * Math.cos(rya), b));
+          const mx = (u * b.width) / 2;
+          const mz = (v * b.depth) / 2;
+          minGap = Math.min(minGap, distPointToOBB(b.centerX + mx * Math.cos(ryb) + mz * Math.sin(ryb), b.centerZ - mx * Math.sin(ryb) + mz * Math.cos(ryb), a));
+        }
+      }
+      assert.ok(minGap >= 2.0, `Buildings ${a.id} and ${b.id} crowd pedestrian lane (${minGap.toFixed(2)}m)`);
+    }
+  }
+});
+
+test('Level Design Polish: clear cobblestone lanes & lanterns, balanced quadrants, organic scale variety & low greenery', () => {
+  const trees = getVillageTreePositions();
+  const trackPts = Array.from({ length: 360 }, (_, i) => getTrainSplinePosition(TRAIN_WAYPOINTS, i / 360).pos);
+  const distToTrack = (x: number, z: number) => {
+    let best = Infinity;
+    for (const p of trackPts) best = Math.min(best, Math.hypot(x - p.x, z - p.z));
+    return best;
+  };
+  const distToRect = (x: number, z: number, l: (typeof COBBLESTONE_LANES)[number]) => {
+    const dx = x - l.x;
+    const dz = z - l.z;
+    const lx = dx * Math.cos(l.ry) - dz * Math.sin(l.ry);
+    const lz = dx * Math.sin(l.ry) + dz * Math.cos(l.ry);
+    const ox = Math.abs(lx) - l.w / 2;
+    const oz = Math.abs(lz) - l.d / 2;
+    return ox > 0 || oz > 0 ? Math.hypot(Math.max(ox, 0), Math.max(oz, 0)) : Math.max(ox, oz);
+  };
+
+  // Zero trees standing on cobblestone pathways or swallowing street lanterns
+  for (let i = 0; i < trees.length; i++) {
+    const [tx, tz, s] = trees[i];
+    const fr = PINE_FOLIAGE_RADIUS_FACTOR * s;
+    for (const lane of COBBLESTONE_LANES) {
+      const d = distToRect(tx, tz, lane);
+      assert.ok(d >= 0.8, `Pine #${i} (${tx}, ${tz}) intrudes on cobblestone lane (${d.toFixed(2)}m)`);
+    }
+    for (const [lx, lz] of VILLAGE_LAMP_COORDS) {
+      const d = Math.hypot(tx - lx, tz - lz) - fr;
+      assert.ok(d >= 0.7, `Pine #${i} (${tx}, ${tz}) foliage obscures street lantern (${lx}, ${lz}) (${d.toFixed(2)}m)`);
+    }
+  }
+
+  // Healthy quadrant balance (no lopsided bare corner) & multi-scale Alpine skyline variety
+  const q = { NW: 0, NE: 0, SW: 0, SE: 0 };
+  for (const [tx, tz] of trees) {
+    const key = `${tz < 0 ? 'N' : 'S'}${tx < 0 ? 'W' : 'E'}` as keyof typeof q;
+    q[key]++;
+  }
+  const vals = Object.values(q);
+  const ratio = Math.max(...vals) / Math.max(1, Math.min(...vals));
+  assert.ok(ratio <= 1.6, `Quadrant tree balance skewed (${JSON.stringify(q)}, ratio=${ratio.toFixed(2)})`);
+  const scales = trees.map((t) => t[2]);
+  assert.ok(Math.max(...scales) - Math.min(...scales) >= 0.35, 'Pines must vary organically from saplings to tall anchors');
+
+  // Low greenery & winter boulders stay clear of tracks, lanes, and arrivals
+  const low = getVillageLowGreeneryPositions();
+  assert.ok(low.some((g) => g.kind === 'shrub') && low.some((g) => g.kind === 'boulder'), 'Low shrubs and winter boulders must exist');
+  for (const g of low) {
+    assert.ok(distToTrack(g.x, g.z) >= ALPINE_VIADUCT_HALF_WIDTH + 1.1, `Low greenery (${g.x}, ${g.z}) too close to railway`);
+    for (const lane of COBBLESTONE_LANES) {
+      assert.ok(distToRect(g.x, g.z, lane) >= 0.65, `Low greenery (${g.x}, ${g.z}) intrudes on cobblestone lane`);
+    }
+  }
 });
 
 

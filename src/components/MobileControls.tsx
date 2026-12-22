@@ -1,13 +1,13 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { ArrowUp, Coffee, Eye, Hand, PersonStanding } from 'lucide-react';
-import { CameraMode, CameraSettings, HudSnapshot } from '../game/types';
+import { ArrowUp, Coffee, Footprints, Hand } from 'lucide-react';
+import { CameraSettings, HudSnapshot } from '../game/types';
 
 interface MobileControlsProps {
   hud: HudSnapshot;
   settings: CameraSettings;
   onMove: (forward: number, right: number, run: boolean) => void;
   onLook: (dx: number, dy: number) => void;
-  onToggleCamera: () => void;
+  onToggleCamera?: () => void;
   onJump: () => void;
   onInteract: () => void;
   onSip: () => void;
@@ -20,7 +20,6 @@ export const MobileControls: React.FC<MobileControlsProps> = ({
   settings,
   onMove,
   onLook,
-  onToggleCamera,
   onJump,
   onInteract,
   onSip,
@@ -28,16 +27,31 @@ export const MobileControls: React.FC<MobileControlsProps> = ({
   const [knob, setKnob] = useState({ x: 0, y: 0 });
   const [isActive, setIsActive] = useState(false);
   const [running, setRunning] = useState(false);
+  const [isCompactLandscape, setIsCompactLandscape] = useState(false);
   const runningRef = useRef(false);
   const lastVecRef = useRef<{ forward: number; right: number }>({ forward: 0, right: 0 });
   const joyOrigin = useRef<{ x: number; y: number; id: number; maxR: number } | null>(null);
   const joyElRef = useRef<HTMLDivElement | null>(null);
   const lookLast = useRef<{ x: number; y: number; id: number } | null>(null);
 
+  useEffect(() => {
+    const checkViewport = () => {
+      setIsCompactLandscape(window.innerWidth > window.innerHeight && window.innerHeight <= 520);
+    };
+    checkViewport();
+    window.addEventListener('resize', checkViewport);
+    window.addEventListener('orientationchange', checkViewport);
+    return () => {
+      window.removeEventListener('resize', checkViewport);
+      window.removeEventListener('orientationchange', checkViewport);
+    };
+  }, []);
+
   const scale = settings.mobileButtonScale;
-  const bottomPx = 18 + settings.mobileButtonOffsetY;
-  const padSize = Math.round(118 * scale);
-  const maxR = Math.round(40 * scale);
+  const bottomPx = (isCompactLandscape ? 12 : 18) + settings.mobileButtonOffsetY;
+  const padSize = Math.round((isCompactLandscape ? 100 : 116) * scale);
+  const maxR = Math.round((isCompactLandscape ? 32 : 39) * scale);
+  const knobSize = Math.round((isCompactLandscape ? 42 : 46) * scale);
   const canDrink =
     hud.heldItem?.type === 'hot_chocolate' ||
     hud.heldItem?.type === 'cinnamon_latte' ||
@@ -174,13 +188,18 @@ export const MobileControls: React.FC<MobileControlsProps> = ({
     if (lookLast.current?.id === e.pointerId) lookLast.current = null;
   };
 
-  const modeLabel: CameraMode = hud.cameraMode;
+  const stickActiveAngle = Math.atan2(knob.y, knob.x) * (180 / Math.PI) + 90;
+  const stickMagRatio = maxR > 0 ? Math.min(1, Math.hypot(knob.x, knob.y) / maxR) : 0;
 
   return (
     <div className="pointer-events-none fixed inset-0 z-20 select-none md:hidden">
-      {/* Right-side invisible touch camera drag region above buttons (touch-none prevents browser panning) */}
+      {/* Right-side invisible touch camera drag region above controls (touch-none prevents browser panning) */}
       <div
-        className="pointer-events-auto touch-none absolute top-16 right-0 bottom-44 left-1/2"
+        className="pointer-events-auto touch-none absolute right-0 left-[38%]"
+        style={{
+          top: 'calc(64px + env(safe-area-inset-top))',
+          bottom: `calc(${bottomPx + (isCompactLandscape ? 116 : 132)}px + env(safe-area-inset-bottom))`,
+        }}
         onPointerDown={handleLookStart}
         onPointerMove={handleLookMove}
         onPointerUp={handleLookEnd}
@@ -188,27 +207,28 @@ export const MobileControls: React.FC<MobileControlsProps> = ({
         aria-label="Camera look area"
       />
 
-      {/* Left Virtual Movement Joystick — Evermore Frosted Parchment & Antique Gold */}
+      {/* Bottom-Left Virtual Movement Joystick — Semi-Transparent Cream & Antique Gold */}
       <div
         ref={joyElRef}
         data-testid="mobile-joystick"
         role="application"
         aria-label="Movement joystick"
-        className="pointer-events-auto touch-none absolute flex items-center justify-center rounded-full transition-shadow duration-150"
+        className="pointer-events-auto touch-none absolute flex items-center justify-center rounded-full"
         style={{
-          left: `max(16px, env(safe-area-inset-left))`,
+          left: 'max(14px, env(safe-area-inset-left))',
           bottom: `calc(${bottomPx}px + env(safe-area-inset-bottom))`,
           width: `${padSize}px`,
           height: `${padSize}px`,
           background: isActive
-            ? 'radial-gradient(circle, rgba(247, 238, 223, 0.28) 0%, rgba(28, 34, 48, 0.62) 100%)'
-            : 'radial-gradient(circle, rgba(247, 238, 223, 0.2) 0%, rgba(20, 26, 40, 0.48) 100%)',
+            ? 'radial-gradient(circle, rgba(249, 248, 243, 0.40) 0%, rgba(244, 232, 208, 0.22) 66%, rgba(198, 161, 91, 0.16) 100%)'
+            : 'radial-gradient(circle, rgba(249, 248, 243, 0.26) 0%, rgba(244, 232, 208, 0.14) 70%, rgba(36, 26, 20, 0.18) 100%)',
           border: isActive
-            ? '2px solid rgba(232, 196, 122, 0.88)'
-            : '1.5px solid rgba(214, 178, 112, 0.56)',
+            ? '1.5px solid rgba(198, 161, 91, 0.96)'
+            : '1.5px solid rgba(198, 161, 91, 0.68)',
           boxShadow: isActive
-            ? '0 0 0 4px rgba(232, 196, 122, 0.16), 0 8px 22px rgba(0, 0, 0, 0.38)'
-            : 'inset 0 1px 0 rgba(255, 248, 235, 0.28), 0 6px 18px rgba(0, 0, 0, 0.32)',
+            ? '0 0 0 4px rgba(198, 161, 91, 0.18), inset 0 1px 0 rgba(249, 248, 243, 0.56), 0 8px 20px rgba(24, 16, 12, 0.34)'
+            : 'inset 0 1px 0 rgba(249, 248, 243, 0.42), 0 6px 16px rgba(24, 16, 12, 0.26)',
+          transition: 'box-shadow 160ms ease, border-color 160ms ease',
         }}
         onPointerDown={handleJoyStart}
         onPointerMove={handleJoyMove}
@@ -218,132 +238,151 @@ export const MobileControls: React.FC<MobileControlsProps> = ({
           if (joyOrigin.current) resetJoystick();
         }}
       >
-        {/* Subtle cardinal direction ticks */}
-        <span className="pointer-events-none absolute top-2.5 h-1.5 w-1.5 rounded-full bg-[#f3e4c3]/60" />
-        <span className="pointer-events-none absolute bottom-2.5 h-1.5 w-1.5 rounded-full bg-[#f3e4c3]/60" />
-        <span className="pointer-events-none absolute left-2.5 h-1.5 w-1.5 rounded-full bg-[#f3e4c3]/60" />
-        <span className="pointer-events-none absolute right-2.5 h-1.5 w-1.5 rounded-full bg-[#f3e4c3]/60" />
-
-        {/* Subtle inner neutral ring */}
+        {/* Outer double-hairline antique-gold compass bezel */}
         <span
-          className="pointer-events-none absolute rounded-full border border-[#f5e7cb]/25"
-          style={{ width: `${Math.round(padSize * 0.44)}px`, height: `${Math.round(padSize * 0.44)}px` }}
+          className="pointer-events-none absolute inset-[5px] rounded-full border border-[#F9F8F3]/35"
         />
 
-        {/* Circular Thumb Knob (pointer-events-none prevents hit-test stealing) */}
-        <div
-          className="pointer-events-none rounded-full transition-transform duration-75"
-          style={{
-            width: `${Math.round(44 * scale)}px`,
-            height: `${Math.round(44 * scale)}px`,
-            transform: `translate(${knob.x}px, ${knob.y}px) scale(${isActive ? 1.06 : 1})`,
-            background: 'radial-gradient(circle at 35% 30%, #f5e6c8 0%, #c99d5a 55%, #8a642e 100%)',
-            border: '2px solid rgba(251, 245, 233, 0.92)',
-            boxShadow: isActive
-              ? '0 6px 18px rgba(0, 0, 0, 0.52), 0 0 12px rgba(232, 196, 122, 0.4)'
-              : '0 4px 12px rgba(0, 0, 0, 0.42)',
-          }}
+        {/* Directional gold halo pointing toward thumb drag */}
+        {isActive && stickMagRatio > 0.12 && (
+          <span
+            className="pointer-events-none absolute inset-0 rounded-full"
+            style={{
+              background: 'conic-gradient(from -28deg at 50% 50%, rgba(198, 161, 91, 0.42) 0deg, rgba(249, 248, 243, 0.28) 28deg, transparent 58deg, transparent 360deg)',
+              transform: `rotate(${stickActiveAngle}deg)`,
+              opacity: Math.min(0.95, 0.35 + stickMagRatio * 0.6),
+            }}
+          />
+        )}
+
+        {/* Delicate cardinal diamond ticks */}
+        <span className="pointer-events-none absolute top-2 h-1.5 w-1.5 rotate-45 bg-[#F9F8F3]/85" />
+        <span className="pointer-events-none absolute bottom-2 h-1.5 w-1.5 rotate-45 bg-[#F9F8F3]/75" />
+        <span className="pointer-events-none absolute left-2 h-1.5 w-1.5 rotate-45 bg-[#F9F8F3]/75" />
+        <span className="pointer-events-none absolute right-2 h-1.5 w-1.5 rotate-45 bg-[#F9F8F3]/75" />
+
+        {/* Inner neutral compass ring */}
+        <span
+          className="pointer-events-none absolute rounded-full border border-[#C6A15B]/45"
+          style={{ width: `${Math.round(padSize * 0.48)}px`, height: `${Math.round(padSize * 0.48)}px` }}
         />
+
+        {/* Circular Cream & Antique Gold Thumb Knob (zero drag lag, smooth spring settle) */}
+        <div
+          className="pointer-events-none flex items-center justify-center rounded-full"
+          style={{
+            width: `${knobSize}px`,
+            height: `${knobSize}px`,
+            transform: `translate(${knob.x}px, ${knob.y}px) scale(${isActive ? 1.06 : 1})`,
+            transition: isActive ? 'none' : 'transform 180ms cubic-bezier(0.22, 1, 0.36, 1), box-shadow 160ms ease',
+            background: 'radial-gradient(circle at 32% 28%, #F9F8F3 0%, #F4E8D0 38%, #C6A15B 84%, #9E7837 100%)',
+            border: '2px solid rgba(249, 248, 243, 0.96)',
+            boxShadow: isActive
+              ? '0 6px 18px rgba(32, 20, 14, 0.48), 0 0 12px rgba(198, 161, 91, 0.45)'
+              : '0 4px 12px rgba(32, 20, 14, 0.34)',
+          }}
+        >
+          <span className="pointer-events-none h-2 w-2 rounded-full bg-[#762536]/75" />
+        </div>
       </div>
 
-      {/* Right Action Cluster — Non-overlapping Touch Controls + Dedicated Camera Switch */}
+      {/* Bottom-Right Secondary Action Cluster — Fixed Muscle-Memory 2x2 Thumb Arc (48x48px icons, 12px gap) */}
       <div
-        className="pointer-events-auto touch-none absolute flex flex-col items-end gap-2.5"
+        className="pointer-events-auto touch-none absolute grid grid-cols-2 items-end gap-3"
         style={{
-          right: `max(16px, env(safe-area-inset-right))`,
+          right: 'max(14px, env(safe-area-inset-right))',
           bottom: `calc(${bottomPx}px + env(safe-area-inset-bottom))`,
           transform: `scale(${scale})`,
           transformOrigin: 'bottom right',
         }}
       >
-        <div className="flex items-center gap-2.5">
-          <button
-            type="button"
-            data-testid="mobile-camera-toggle"
-            aria-label={`Switch camera mode (currently ${modeLabel === 'FPP' ? 'First Person' : 'Third Person'})`}
-            onClick={(e) => { e.stopPropagation(); onToggleCamera(); }}
-            className="flex h-12 min-w-[74px] items-center justify-center gap-1.5 rounded-full px-3 text-xs font-semibold tracking-wide transition-transform active:scale-95"
-            style={{
-              background: modeLabel === 'FPP' ? 'rgba(104, 29, 42, 0.92)' : 'rgba(24, 59, 50, 0.92)',
-              color: '#f7eedf',
-              border: '1.5px solid rgba(201, 157, 90, 0.72)',
-              boxShadow: '0 4px 14px rgba(0,0,0,0.4)',
-            }}
-          >
-            {modeLabel === 'FPP' ? <Eye className="h-3.5 w-3.5" /> : <PersonStanding className="h-3.5 w-3.5" />}
-            <span>{modeLabel}</span>
-          </button>
-
-          <button
-            type="button"
-            aria-label={running ? 'Switch to walk' : 'Switch to run'}
-            onClick={(e) => {
-              e.stopPropagation();
-              const next = !runningRef.current;
-              runningRef.current = next;
-              setRunning(next);
-              // Keep active joystick vector intact when toggling Run mid-walk!
-              onMove(lastVecRef.current.forward, lastVecRef.current.right, next);
-            }}
-            className="flex h-12 w-12 items-center justify-center rounded-full text-[11px] font-semibold active:scale-95"
-            style={{
-              background: running ? 'rgba(201, 157, 90, 0.92)' : 'rgba(20, 29, 45, 0.84)',
-              color: running ? '#1c1410' : '#f1e8d9',
-              border: '1.5px solid rgba(201, 157, 90, 0.5)',
-            }}
-          >
-            Run
-          </button>
-        </div>
-
-        <div className="flex items-center gap-2.5">
+        {/* Top-Left Slot: Sip/Eat when holding consumable */}
+        <div className="flex h-12 w-12 items-center justify-center">
           {canDrink && (
             <button
               type="button"
+              data-testid="mobile-sip-btn"
               aria-label="Enjoy held treat or beverage"
               onClick={(e) => { e.stopPropagation(); onSip(); }}
-              className="flex h-12 w-12 items-center justify-center rounded-full active:scale-95"
+              className="flex h-12 w-12 items-center justify-center rounded-full transition-transform duration-150 active:scale-95"
               style={{
-                background: 'rgba(104, 29, 42, 0.9)',
-                color: '#f7eedf',
-                border: '1.5px solid rgba(201, 157, 90, 0.7)',
+                background: 'linear-gradient(160deg, rgba(138, 43, 62, 0.94) 0%, rgba(92, 24, 38, 0.94) 100%)',
+                color: '#F9F8F3',
+                border: '1.5px solid #C6A15B',
+                boxShadow: '0 5px 14px rgba(24, 16, 12, 0.38), inset 0 1px 0 rgba(255, 246, 230, 0.28)',
               }}
             >
-              <Coffee className="h-5 w-5" />
+              <Coffee className="h-5 w-5" strokeWidth={2} />
             </button>
           )}
+        </div>
 
+        {/* Top-Right Slot: Quick Interact when near object / seated / on train */}
+        <div className="flex h-12 w-12 items-center justify-center">
           {(hud.interaction || hud.isSeated || hud.isOnTrain) && (
             <button
               type="button"
+              data-testid="mobile-interact-btn"
               aria-label={hud.interaction?.promptAction || 'Interact'}
               onClick={(e) => { e.stopPropagation(); onInteract(); }}
-              className="flex h-14 w-14 items-center justify-center rounded-full active:scale-95"
+              className="flex h-12 w-12 items-center justify-center rounded-full transition-transform duration-150 active:scale-95"
               style={{
-                background: 'rgba(167, 122, 69, 0.94)',
-                color: '#1f1510',
-                border: '2px solid #f7eedf',
-                boxShadow: '0 4px 16px rgba(0,0,0,0.45)',
+                background: 'linear-gradient(160deg, rgba(138, 43, 62, 0.96) 0%, rgba(102, 28, 44, 0.96) 100%)',
+                color: '#F9F8F3',
+                border: '2px solid #E2BC76',
+                boxShadow: '0 6px 16px rgba(24, 16, 12, 0.42), 0 0 10px rgba(198, 161, 91, 0.32), inset 0 1px 0 rgba(255, 248, 234, 0.32)',
               }}
             >
-              <Hand className="h-6 w-6" />
+              <Hand className="h-5 w-5" strokeWidth={2} />
             </button>
           )}
-
-          <button
-            type="button"
-            aria-label="Jump"
-            onClick={(e) => { e.stopPropagation(); onJump(); }}
-            className="flex h-14 w-14 items-center justify-center rounded-full active:scale-95"
-            style={{
-              background: 'rgba(20, 29, 45, 0.86)',
-              color: '#f1e8d9',
-              border: '1.5px solid rgba(201, 157, 90, 0.6)',
-            }}
-          >
-            <ArrowUp className="h-6 w-6" />
-          </button>
         </div>
+
+        {/* Bottom-Left Slot (Fixed): Run/Walk Toggle */}
+        <button
+          type="button"
+          data-testid="mobile-run-btn"
+          aria-label={running ? 'Switch to walk' : 'Switch to run'}
+          aria-pressed={running}
+          onClick={(e) => {
+            e.stopPropagation();
+            const next = !runningRef.current;
+            runningRef.current = next;
+            setRunning(next);
+            // Keep active joystick vector intact when toggling Run mid-walk
+            onMove(lastVecRef.current.forward, lastVecRef.current.right, next);
+          }}
+          className="flex h-12 w-12 items-center justify-center rounded-full transition-transform duration-150 active:scale-95"
+          style={{
+            background: running
+              ? 'linear-gradient(160deg, #E8CA8C 0%, #C6A15B 100%)'
+              : 'linear-gradient(160deg, rgba(249, 248, 243, 0.92) 0%, rgba(244, 232, 208, 0.88) 100%)',
+            color: running ? '#2B1D17' : '#254B3A',
+            border: running ? '2px solid #F9F8F3' : '1.5px solid rgba(198, 161, 91, 0.92)',
+            boxShadow: running
+              ? '0 5px 16px rgba(24, 16, 12, 0.38), 0 0 10px rgba(232, 202, 140, 0.38)'
+              : '0 5px 14px rgba(24, 16, 12, 0.28), inset 0 1px 0 rgba(255, 255, 255, 0.65)',
+          }}
+        >
+          <Footprints className="h-5 w-5" strokeWidth={2} />
+        </button>
+
+        {/* Bottom-Right Slot (Fixed): Jump */}
+        <button
+          type="button"
+          data-testid="mobile-jump-btn"
+          aria-label="Jump"
+          onClick={(e) => { e.stopPropagation(); onJump(); }}
+          className="flex h-12 w-12 items-center justify-center rounded-full transition-transform duration-150 active:scale-95"
+          style={{
+            background: 'linear-gradient(160deg, rgba(46, 92, 71, 0.94) 0%, rgba(28, 59, 45, 0.94) 100%)',
+            color: '#F9F8F3',
+            border: '1.5px solid #C6A15B',
+            boxShadow: '0 5px 14px rgba(24, 16, 12, 0.34), inset 0 1px 0 rgba(255, 248, 234, 0.22)',
+          }}
+        >
+          <ArrowUp className="h-5 w-5" strokeWidth={2.2} />
+        </button>
       </div>
     </div>
   );

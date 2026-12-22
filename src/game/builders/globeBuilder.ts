@@ -6,6 +6,7 @@ export interface GlobeAssembly {
   domeMesh: THREE.Mesh;
   parlorGroup: THREE.Group;
   setExteriorOpacity: (factor: number) => void;
+  animateParlor: (time: number) => void;
 }
 
 /**
@@ -45,40 +46,135 @@ export function createSnowGlobeAssembly(textures: TextureBundle, isSoftwareGl: b
     sheenRoughness: 0.42,
   });
 
-  // 1. Ornate stepped antique walnut pedestal (LatheGeometry, y from -20.5 to -0.3)
+  // 1. Museum-grade stepped antique carved walnut pedestal (LatheGeometry, y from -20.6 to -0.3)
   const baseProfile = [
     new THREE.Vector2(0, -20.6),
-    new THREE.Vector2(43.2, -20.6),
-    new THREE.Vector2(44.4, -19.2),
-    new THREE.Vector2(43.4, -16.8),
-    new THREE.Vector2(41.2, -15.2),
-    new THREE.Vector2(38.6, -12.6),
-    new THREE.Vector2(37.6, -8.2),
-    new THREE.Vector2(38.4, -5.2),
-    new THREE.Vector2(39.8, -3.4),
-    new THREE.Vector2(39.4, -1.6),
-    new THREE.Vector2(37.6, -0.3),
-    new THREE.Vector2(34.5, -0.3),
-    new THREE.Vector2(0, -0.3),
+    new THREE.Vector2(43.8, -20.6),
+    new THREE.Vector2(44.8, -19.8),
+    new THREE.Vector2(44.6, -18.6),
+    new THREE.Vector2(43.2, -17.8),
+    new THREE.Vector2(43.6, -16.6),
+    new THREE.Vector2(41.4, -15.4),
+    new THREE.Vector2(39.4, -13.9),
+    new THREE.Vector2(38.2, -12.8),
+    new THREE.Vector2(37.75, -10.8),
+    new THREE.Vector2(37.75, -7.2),
+    new THREE.Vector2(38.35, -5.4),
+    new THREE.Vector2(39.75, -3.9),
+    new THREE.Vector2(40.1, -2.9),
+    new THREE.Vector2(39.6, -1.75),
+    new THREE.Vector2(38.5, -0.95),
+    new THREE.Vector2(37.5, -0.32),
+    new THREE.Vector2(34.5, -0.32),
+    new THREE.Vector2(0, -0.32),
   ];
-  const baseMesh = new THREE.Mesh(new THREE.LatheGeometry(baseProfile, 72), walnutMat);
+  const baseMesh = new THREE.Mesh(new THREE.LatheGeometry(baseProfile, 96), walnutMat);
   baseMesh.receiveShadow = true;
   root.add(baseMesh);
 
-  // Horizontal turned bronze & brass molding rings matching the reference silhouette
+  // Horizontal turned antique brass & burnished gold molding rings with stepped transition
   const ringSpecs = [
-    { y: -1.35, r: 39.2, tube: 0.78, mat: brassMat },
-    { y: -3.2, r: 39.85, tube: 0.62, mat: antiqueBrassMat },
-    { y: -5.1, r: 38.45, tube: 0.42, mat: brassMat },
-    { y: -13.1, r: 39.1, tube: 0.64, mat: antiqueBrassMat },
-    { y: -16.2, r: 42.3, tube: 0.56, mat: brassMat },
-    { y: -18.8, r: 44.1, tube: 0.92, mat: brassMat },
+    { y: -0.95, r: 38.65, tube: 0.44, mat: brassMat },
+    { y: -1.72, r: 39.65, tube: 0.52, mat: antiqueBrassMat },
+    { y: -3.0, r: 40.15, tube: 0.62, mat: brassMat },
+    { y: -4.15, r: 39.6, tube: 0.32, mat: antiqueBrassMat },
+    { y: -5.45, r: 38.45, tube: 0.42, mat: brassMat },
+    { y: -12.95, r: 38.45, tube: 0.48, mat: brassMat },
+    { y: -14.2, r: 39.65, tube: 0.54, mat: antiqueBrassMat },
+    { y: -16.45, r: 43.25, tube: 0.54, mat: brassMat },
+    { y: -18.55, r: 44.55, tube: 0.72, mat: brassMat },
+    { y: -19.85, r: 44.75, tube: 0.46, mat: antiqueBrassMat },
   ];
   for (const rs of ringSpecs) {
-    const ring = new THREE.Mesh(new THREE.TorusGeometry(rs.r, rs.tube, 14, 72), rs.mat);
+    const ring = new THREE.Mesh(new THREE.TorusGeometry(rs.r, rs.tube, 14, 96), rs.mat);
     ring.rotation.x = Math.PI / 2;
     ring.position.y = rs.y;
     root.add(ring);
+  }
+
+  // Refined engraved antique brass frieze band wrapping the pedestal waist
+  const friezeCanvas = document.createElement('canvas');
+  friezeCanvas.width = 1024;
+  friezeCanvas.height = 96;
+  const fctx = friezeCanvas.getContext('2d');
+  if (fctx) {
+    const bgGrad = fctx.createLinearGradient(0, 0, 0, 96);
+    bgGrad.addColorStop(0, '#5a3f1a');
+    bgGrad.addColorStop(0.18, '#c89b4e');
+    bgGrad.addColorStop(0.5, '#e2bc71');
+    bgGrad.addColorStop(0.82, '#b9893d');
+    bgGrad.addColorStop(1, '#4f3514');
+    fctx.fillStyle = bgGrad;
+    fctx.fillRect(0, 0, 1024, 96);
+    fctx.strokeStyle = 'rgba(58, 36, 12, 0.58)';
+    fctx.lineWidth = 3;
+    fctx.strokeRect(0, 10, 1024, 76);
+    fctx.fillStyle = 'rgba(58, 36, 12, 0.45)';
+    for (let x = 16; x < 1024; x += 64) {
+      fctx.beginPath();
+      fctx.arc(x, 48, 8, 0, Math.PI * 2);
+      fctx.fill();
+      fctx.beginPath();
+      fctx.moveTo(x + 14, 48);
+      fctx.quadraticCurveTo(x + 32, 20, x + 50, 48);
+      fctx.quadraticCurveTo(x + 32, 76, x + 14, 48);
+      fctx.stroke();
+    }
+  }
+  const friezeTex = new THREE.CanvasTexture(friezeCanvas);
+  friezeTex.wrapS = THREE.RepeatWrapping;
+  friezeTex.repeat.set(3, 1);
+  friezeTex.colorSpace = THREE.SRGBColorSpace;
+  const friezeMat = new THREE.MeshStandardMaterial({
+    map: friezeTex,
+    roughness: 0.3,
+    metalness: 0.84,
+  });
+  const friezeBand = new THREE.Mesh(
+    new THREE.CylinderGeometry(37.92, 37.92, 1.35, 96, 1, true),
+    friezeMat
+  );
+  friezeBand.position.y = -11.95;
+  root.add(friezeBand);
+
+  // Subtle carved vertical flutes & antique brass gadroon beads on the lower pedestal flare
+  const fluteCount = 36;
+  const fluteGeo = new THREE.CapsuleGeometry(0.42, 1.45, 4, 8);
+  const darkWalnutFluteMat = new THREE.MeshStandardMaterial({
+    color: '#2c170f',
+    roughness: 0.45,
+    metalness: 0.08,
+  });
+  for (let i = 0; i < fluteCount; i++) {
+    const a = (i / fluteCount) * Math.PI * 2;
+    const fx = Math.sin(a) * 41.35;
+    const fz = Math.cos(a) * 41.35;
+    const flute = new THREE.Mesh(fluteGeo, darkWalnutFluteMat);
+    flute.position.set(fx, -15.35, fz);
+    flute.rotation.y = a;
+    flute.rotation.x = 0.62;
+    root.add(flute);
+  }
+
+  // Refined delicate brass beading ring framing the glass-to-base transition
+  const beadCount = 64;
+  const beadGeo = new THREE.SphereGeometry(0.36, 8, 6);
+  for (let i = 0; i < beadCount; i++) {
+    const a = (i / beadCount) * Math.PI * 2;
+    const bead = new THREE.Mesh(beadGeo, brassMat);
+    bead.position.set(Math.sin(a) * 39.25, -0.58, Math.cos(a) * 39.25);
+    root.add(bead);
+  }
+
+  // Subtle carved antique brass corner feet integrated cleanly along the bottom edge
+  const footGeo = new THREE.SphereGeometry(1.45, 14, 10);
+  for (let i = 0; i < 6; i++) {
+    const a = (i / 6) * Math.PI * 2 + Math.PI / 6;
+    const foot = new THREE.Mesh(footGeo, antiqueBrassMat);
+    foot.scale.set(1.45, 0.42, 1.0);
+    foot.position.set(Math.sin(a) * 43.2, -20.25, Math.cos(a) * 43.2);
+    foot.rotation.y = a;
+    root.add(foot);
   }
 
   // Ornate baroque brass scroll appliqués wrapping around the base cylinder
@@ -88,15 +184,15 @@ export function createSnowGlobeAssembly(textures: TextureBundle, isSoftwareGl: b
     const ang = (i / numScrolls) * Math.PI * 2;
     if (Math.abs(Math.sin(ang)) < 0.3 && Math.cos(ang) > 0.8) continue;
     const sg = new THREE.Group();
-    const r = 38.15;
-    sg.position.set(Math.sin(ang) * r, -9.2, Math.cos(ang) * r);
+    const r = 38.2;
+    sg.position.set(Math.sin(ang) * r, -9.05, Math.cos(ang) * r);
     sg.rotation.y = ang;
     for (const s of [-1, 1]) {
-      const curl = new THREE.Mesh(new THREE.TorusGeometry(2.05, 0.34, 8, 20, Math.PI * 1.25), brassMat);
+      const curl = new THREE.Mesh(new THREE.TorusGeometry(2.05, 0.32, 8, 20, Math.PI * 1.25), brassMat);
       curl.position.set(s * 2.2, 0.15, 0.3);
       curl.rotation.z = s > 0 ? -0.45 : Math.PI + 0.45;
       sg.add(curl);
-      const tear = new THREE.Mesh(new THREE.TorusGeometry(1.15, 0.24, 6, 16, Math.PI * 1.2), antiqueBrassMat);
+      const tear = new THREE.Mesh(new THREE.TorusGeometry(1.15, 0.22, 6, 16, Math.PI * 1.2), antiqueBrassMat);
       tear.position.set(s * 1.2, -1.65, 0.35);
       tear.rotation.z = s > 0 ? 1.0 : -1.0;
       sg.add(tear);
@@ -306,38 +402,39 @@ export function createSnowGlobeAssembly(textures: TextureBundle, isSoftwareGl: b
   baseShadow.position.y = -20.4;
   (baseShadow.material as THREE.MeshBasicMaterial).opacity = 0.88;
 
-  // 5. Minimal Luxury Cozy Victorian Parlor Backdrop (STRICTLY STATIC — never inside globe.root!)
-  // Leaves the approved snow globe, miniature village, glass dome, red velvet bow & medallion 100% untouched.
+  // 5. Minimal Luxury Backdrop (STRICTLY STATIC — never inside globe.root!)
+  // Absolute Table Rule: the snow globe is the ONLY object on the clean dark walnut tabletop.
+  // Background contains ONLY one softly out-of-focus warm fireplace with restrained golden bokeh.
   const parlorGroup = new THREE.Group();
   parlorGroup.name = 'evermore_static_parlor';
   parlorGroup.add(baseShadow);
 
-  // Clean, uncluttered dark walnut tabletop grounding the globe naturally
+  // Clean dark walnut tabletop with subtle sheen and natural contact shadow beneath the pedestal
   const tableMat = new THREE.MeshStandardMaterial({
-    color: '#8e6f56',
+    color: '#6b4d37',
     map: textures.walnutDark,
-    roughness: 0.46,
-    metalness: 0.05,
+    roughness: 0.28,
+    metalness: 0.1,
   });
-  const tabletop = new THREE.Mesh(new THREE.CylinderGeometry(240, 240, 4, 64), tableMat);
+  const tabletop = new THREE.Mesh(new THREE.CylinderGeometry(245, 245, 4, 64), tableMat);
   tabletop.position.set(0, -22.5, -18);
   tabletop.receiveShadow = true;
   parlorGroup.add(tabletop);
 
-  // Whisper-subtle soft golden bounce reflection on the dark wood right beneath the pedestal rim
+  // Restrained warm hearth reflection sheen on the polished walnut surface behind & beneath the globe
   const tableBounce = new THREE.Mesh(
-    new THREE.PlaneGeometry(142, 118),
+    new THREE.PlaneGeometry(180, 130),
     new THREE.MeshBasicMaterial({
       map: textures.softGlow,
-      color: '#e6b873',
+      color: '#cf9552',
       transparent: true,
-      opacity: 0.14,
+      opacity: 0.13,
       depthWrite: false,
       blending: THREE.AdditiveBlending,
     })
   );
   tableBounce.rotation.x = -Math.PI / 2;
-  tableBounce.position.set(4, -20.36, 4);
+  tableBounce.position.set(0, -20.36, -12);
   parlorGroup.add(tableBounce);
 
   const makeGlowPane = (x: number, y: number, z: number, w: number, h: number, op: number, col: string, name?: string) => {
@@ -357,89 +454,111 @@ export function createSnowGlobeAssembly(textures: TextureBundle, isSoftwareGl: b
     return sp;
   };
 
-  // Cool winter-blue softly illuminated snowy window tucked at the far LEFT edge
-  const leftWindow = new THREE.Group();
-  leftWindow.name = 'evermore_window_left';
-  parlorGroup.add(leftWindow);
-  const winGlowOuter = new THREE.Sprite(
-    new THREE.SpriteMaterial({
-      map: textures.softGlow,
-      color: '#9dc4eb',
+  // Deep chocolate-brown serene wall backdrop (minimal dark contrast, zero shelves or props)
+  const backWallMat = new THREE.MeshStandardMaterial({
+    color: '#1b1411',
+    roughness: 0.94,
+    metalness: 0.02,
+  });
+  const backWall = new THREE.Mesh(new THREE.PlaneGeometry(420, 220), backWallMat);
+  backWall.position.set(0, 52, -162);
+  parlorGroup.add(backWall);
+
+  // Soft dark radial vignette framing around the outer edges of the backdrop
+  const wallWarmWash = makeGlowPane(0, 22, -156, 260, 170, 0.22, '#4a2e1e', 'evermore_wall_wash');
+  wallWarmWash.renderOrder = -2;
+
+  // ── SINGLE SOFTLY OUT-OF-FOCUS TRADITIONAL FIREPLACE ──
+  // Layered soft translucent forms avoid crisp hard edges so the hearth reads as gentle cinematic bokeh.
+  const fireplace = new THREE.Group();
+  fireplace.name = 'evermore_fireplace';
+  fireplace.position.set(42, -20.4, -142);
+  fireplace.rotation.y = -0.18;
+
+  // Soft dark carved surround fading into the chocolate wall
+  const surroundMat = new THREE.MeshStandardMaterial({
+    color: '#2c1f19',
+    roughness: 0.95,
+    metalness: 0.02,
+    transparent: true,
+    opacity: 0.72,
+  });
+  const surroundBody = new THREE.Mesh(new THREE.BoxGeometry(92, 68, 6), surroundMat);
+  surroundBody.position.set(0, 34, 0);
+  const surroundMantle = new THREE.Mesh(
+    new THREE.BoxGeometry(106, 6.5, 11),
+    new THREE.MeshStandardMaterial({
+      color: '#3a2921',
+      roughness: 0.88,
       transparent: true,
-      opacity: 0.28,
-      depthWrite: false,
+      opacity: 0.68,
     })
   );
-  winGlowOuter.position.set(-84, 38, -96);
-  winGlowOuter.scale.set(66, 86, 1);
-  leftWindow.add(winGlowOuter);
-  // Subtle out-of-focus 2x2 arched window panes hinting at snowy winter daylight/twilight outside
-  for (const [wx, wy] of [[-94, 48], [-74, 48], [-94, 24], [-74, 24]]) {
-    const pane = new THREE.Sprite(
-      new THREE.SpriteMaterial({
-        map: textures.softGlow,
-        color: '#c7e0f7',
-        transparent: true,
-        opacity: 0.16,
-        depthWrite: false,
-      })
-    );
-    pane.position.set(wx, wy, -94);
-    pane.scale.set(22, 26, 1);
-    leftWindow.add(pane);
-  }
+  surroundMantle.position.set(0, 69, 2.5);
+  const fireboxDark = new THREE.Mesh(
+    new THREE.PlaneGeometry(54, 44),
+    new THREE.MeshBasicMaterial({ color: '#140b08', transparent: true, opacity: 0.85 })
+  );
+  fireboxDark.position.set(0, 24, 3.2);
+  fireplace.add(surroundBody, surroundMantle, fireboxDark);
+  parlorGroup.add(fireplace);
 
-  // Restrained warm golden fireplace glow tucked at the far RIGHT edge (never overpowering/orange)
-  const fireplaceGlow = makeGlowPane(86, 8, -88, 72, 62, 0.34, '#e79642', 'evermore_fireplace_glow');
-  fireplaceGlow.renderOrder = -2;
-  makeGlowPane(92, -4, -84, 46, 36, 0.22, '#f5c06d');
+  // Soft blurred glowing fire plumes inside the hearth (no harsh geometry cones or crisp edges)
+  const fireOuterGlow = makeGlowPane(42, 4, -133, 128, 96, 0.34, '#c97834', 'evermore_fireplace_glow');
+  fireOuterGlow.renderOrder = -1;
+  const fireHeartA = makeGlowPane(40, 2, -132, 62, 52, 0.42, '#e89d46', 'evermore_fireplace_heart_a');
+  fireHeartA.renderOrder = -1;
+  const fireHeartB = makeGlowPane(45, -1, -131, 38, 34, 0.36, '#ffd282', 'evermore_fireplace_heart_b');
+  fireHeartB.renderOrder = -1;
+  // Soft distant warm ember balance echoing softly on the far left of the room
+  const ambientBalanceGlow = makeGlowPane(-52, 16, -148, 120, 90, 0.14, '#7d4d2c');
+  ambientBalanceGlow.renderOrder = -2;
 
-  // Softly blurred distant Christmas tree silhouette tucked toward the right-back edge with warm golden lights
-  const distantTree = new THREE.Group();
-  distantTree.name = 'evermore_distant_tree';
-  distantTree.position.set(56, 2, -108);
-  for (const [ty, tw, th] of [[-2, 40, 26], [14, 32, 24], [28, 24, 20], [40, 16, 16]]) {
-    const bough = new THREE.Sprite(
-      new THREE.SpriteMaterial({
-        map: textures.softGlow,
-        color: '#17382f',
-        transparent: true,
-        opacity: 0.48,
-        depthWrite: false,
-      })
-    );
-    bough.position.set(0, ty, 0);
-    bough.scale.set(tw, th, 1);
-    distantTree.add(bough);
-  }
-  const treeLights: Array<[number, number, number, string]> = [
-    [-8, 6, 4.2, '#ffd68a'],
-    [7, 10, 4.0, '#f5bf6b'],
-    [-4, 20, 3.8, '#ffe0a3'],
-    [6, 22, 3.5, '#f0b25c'],
-    [-3, 33, 3.4, '#ffd991'],
-    [3, 35, 3.2, '#f5c470'],
-    [0, 47, 5.2, '#ffe5a8'],
+  // Very restrained distant golden Christmas lights / soft bokeh orbs
+  const bokehOrbs: Array<{ sprite: THREE.Sprite; baseOp: number; phase: number }> = [];
+  const bokehSpecs: Array<[number, number, number, number, number, string]> = [
+    [-82, 58, -146, 20, 0.16, '#e5c17d'],
+    [-64, 40, -144, 15, 0.18, '#d9ab64'],
+    [-92, 26, -148, 22, 0.13, '#caa05f'],
+    [-46, 68, -149, 14, 0.15, '#f0d295'],
+    [76, 62, -144, 22, 0.19, '#e6be78'],
+    [94, 42, -146, 17, 0.21, '#dca75e'],
+    [62, 50, -145, 13, 0.16, '#f2d396'],
+    [104, 20, -148, 18, 0.14, '#c9934c'],
+    [22, 74, -150, 14, 0.13, '#e8c484'],
+    [-16, 78, -151, 16, 0.11, '#d8b474'],
   ];
-  for (const [lx, ly, ls, col] of treeLights) {
-    const orb = new THREE.Sprite(
-      new THREE.SpriteMaterial({
-        map: textures.softGlow,
-        color: col,
-        transparent: true,
-        opacity: 0.36,
-        depthWrite: false,
-      })
-    );
-    orb.position.set(lx, ly, 2);
-    orb.scale.set(ls * 2.2, ls * 2.2, 1);
-    distantTree.add(orb);
+  for (let i = 0; i < bokehSpecs.length; i++) {
+    const [bx, by, bz, bs, bop, bcol] = bokehSpecs[i];
+    const sp = makeGlowPane(bx, by, bz, bs, bs, bop, bcol);
+    sp.renderOrder = -1;
+    bokehOrbs.push({ sprite: sp, baseOp: bop, phase: i * 1.15 });
   }
-  parlorGroup.add(distantTree);
 
-  // Faint atmospheric golden edge haze on upper-left/lower-right to frame the globe cleanly
-  makeGlowPane(-52, 12, -92, 42, 34, 0.08, '#95b9df');
-  makeGlowPane(62, -10, -82, 34, 26, 0.14, '#e5a055');
+  // Very restrained atmospheric golden motes drifting lazily in the warm background air
+  const moteCount = isSoftwareGl ? 16 : 28;
+  const motePos = new Float32Array(moteCount * 3);
+  for (let i = 0; i < moteCount; i++) {
+    motePos[i * 3] = Math.sin(i * 19.3) * 95;
+    motePos[i * 3 + 1] = -8 + (i / moteCount) * 86;
+    motePos[i * 3 + 2] = -60 - (i % 7) * 11;
+  }
+  const moteGeo = new THREE.BufferGeometry();
+  moteGeo.setAttribute('position', new THREE.BufferAttribute(motePos, 3));
+  const motePoints = new THREE.Points(
+    moteGeo,
+    new THREE.PointsMaterial({
+      map: textures.softGlow,
+      color: '#f2d29a',
+      size: 2.4,
+      transparent: true,
+      opacity: 0.24,
+      depthWrite: false,
+      blending: THREE.AdditiveBlending,
+    })
+  );
+  parlorGroup.add(motePoints);
+
   root.name = 'evermore_globe_moving_root';
 
   const setExteriorOpacity = (factor: number) => {
@@ -450,5 +569,23 @@ export function createSnowGlobeAssembly(textures: TextureBundle, isSoftwareGl: b
     baseShadow.visible = f > 0.05;
   };
 
-  return { root, domeMesh, parlorGroup, setExteriorOpacity };
+  const animateParlor = (time: number) => {
+    if (!parlorGroup.visible) return;
+    const waveA = Math.sin(time * 5.2) * 0.045 + Math.sin(time * 8.7) * 0.025;
+    const waveB = Math.cos(time * 6.4) * 0.05 + Math.sin(time * 10.1) * 0.025;
+    (fireOuterGlow.material as THREE.SpriteMaterial).opacity = 0.32 + waveA;
+    (fireHeartA.material as THREE.SpriteMaterial).opacity = 0.4 + waveB;
+    (fireHeartB.material as THREE.SpriteMaterial).opacity = 0.34 + waveA * 1.2;
+    fireHeartA.scale.set(62 + waveA * 38, 52 + waveB * 46, 1);
+    fireHeartB.scale.set(38 + waveB * 28, 34 + waveA * 34, 1);
+    (tableBounce.material as THREE.MeshBasicMaterial).opacity = 0.12 + waveA * 0.45;
+    for (let i = 0; i < bokehOrbs.length; i++) {
+      const orb = bokehOrbs[i];
+      (orb.sprite.material as THREE.SpriteMaterial).opacity =
+        orb.baseOp + Math.sin(time * 1.45 + orb.phase) * 0.045;
+    }
+    motePoints.position.y = Math.sin(time * 0.35) * 1.8;
+  };
+
+  return { root, domeMesh, parlorGroup, setExteriorOpacity, animateParlor };
 }

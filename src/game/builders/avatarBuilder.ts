@@ -2,6 +2,8 @@ import * as THREE from 'three';
 import { AvatarAppearance, EmoteId, HeldItemType, NpcDefinition } from '../types';
 import { TextureBundle } from '../textures';
 
+export type ActionPose = 'scoop' | 'throw_windup' | 'throw_release' | 'pet' | null;
+
 export interface CharacterRig {
   root: THREE.Group;
   bodyGroup: THREE.Group;
@@ -15,6 +17,8 @@ export interface CharacterRig {
   setHeldItem: (type: HeldItemType, color?: string, accent?: string, remaining?: number) => void;
   setConsumeRemaining: (remaining: number) => void;
   setDrinking: (drinking: boolean) => void;
+  setActionPose: (pose: ActionPose) => void;
+  setSnowballVisible: (visible: boolean) => void;
   animate: (
     time: number,
     speed: number,
@@ -532,6 +536,14 @@ export function createCharacterRig(initial: AvatarAppearance, textures: TextureB
   let currentColor: string | undefined;
   let currentAccent: string | undefined;
   let tppDrinking = false;
+  let actionPose: ActionPose = null;
+  const handSnowball = new THREE.Mesh(
+    new THREE.SphereGeometry(0.088, 12, 10),
+    new THREE.MeshStandardMaterial({ color: '#f3f7ff', roughness: 0.72, metalness: 0.02 })
+  );
+  handSnowball.position.set(0, -0.58, -0.06);
+  handSnowball.visible = false;
+  rightArm.add(handSnowball);
   const setHeldItem = (type: HeldItemType, color?: string, accent?: string, remaining = 3) => {
     if (type === currentHeld && color === currentColor && accent === currentAccent) {
       const mesh = heldSocket.children[0];
@@ -582,6 +594,57 @@ export function createCharacterRig(initial: AvatarAppearance, textures: TextureB
       rightLeg.rotation.x = 0.35;
       leftArm.rotation.x = -0.35;
       rightArm.rotation.x = currentHeld ? 0.6 : -0.35;
+      return;
+    }
+
+    // Physical interaction poses (scooping snow, throwing windup/release, petting animals)
+    // Character forward is -Z so POSITIVE rotation.x swings hanging arms FORWARD!
+    if (actionPose === 'scoop') {
+      bodyGroup.position.y = -0.26;
+      bodyGroup.rotation.x = 0.56;
+      bodyGroup.rotation.z = 0;
+      headGroup.rotation.x = 0.34;
+      leftLeg.rotation.x = 0.35;
+      rightLeg.rotation.x = 0.25;
+      leftArm.rotation.x = 0.85;
+      rightArm.rotation.x = 1.02 + Math.sin(time * 12) * 0.14;
+      leftArm.rotation.z = 0.18;
+      rightArm.rotation.z = -0.18 + Math.cos(time * 10) * 0.08;
+      return;
+    }
+    if (actionPose === 'throw_windup') {
+      bodyGroup.position.y = -0.04;
+      bodyGroup.rotation.x = -0.06;
+      bodyGroup.rotation.y = -0.34;
+      bodyGroup.rotation.z = 0;
+      leftArm.rotation.x = 0.55;
+      leftArm.rotation.z = 0.12;
+      rightArm.rotation.x = -0.68; // brief backward draw before forward release
+      rightArm.rotation.z = 0.22;
+      return;
+    }
+    if (actionPose === 'throw_release') {
+      bodyGroup.position.y = -0.02;
+      bodyGroup.rotation.x = 0.16;
+      bodyGroup.rotation.y = 0.28;
+      bodyGroup.rotation.z = 0;
+      leftArm.rotation.x = 0.12;
+      leftArm.rotation.z = -0.1;
+      rightArm.rotation.x = 1.88; // crisp forward throw swing!
+      rightArm.rotation.z = -0.08;
+      return;
+    }
+    if (actionPose === 'pet') {
+      bodyGroup.position.y = -0.22;
+      bodyGroup.rotation.x = 0.44;
+      bodyGroup.rotation.z = 0;
+      headGroup.rotation.x = 0.28;
+      leftLeg.rotation.x = 0.28;
+      rightLeg.rotation.x = 0.18;
+      leftArm.rotation.x = 0.24;
+      leftArm.rotation.z = 0;
+      rightArm.rotation.x = 1.06 + Math.sin(time * 8.5) * 0.16;
+      rightArm.rotation.z = -0.12 + Math.cos(time * 8.5) * 0.1;
       return;
     }
 
@@ -801,6 +864,8 @@ export function createCharacterRig(initial: AvatarAppearance, textures: TextureB
     setHeldItem,
     setConsumeRemaining,
     setDrinking: (d: boolean) => { tppDrinking = d; },
+    setActionPose: (pose: ActionPose) => { actionPose = pose; },
+    setSnowballVisible: (visible: boolean) => { handSnowball.visible = visible; },
     animate,
   };
 }
@@ -812,6 +877,8 @@ export interface FirstPersonRig {
   setConsumeRemaining: (remaining: number) => void;
   triggerReach: () => void;
   setDrinking: (drinking: boolean) => void;
+  setActionPose: (pose: ActionPose) => void;
+  setSnowballVisible: (visible: boolean) => void;
   animate: (
     time: number,
     dt: number,
@@ -848,6 +915,13 @@ export function createFirstPersonArms(initial: AvatarAppearance, textures: Textu
   const leftArm = makeFpArm(-1);
   const rightArm = makeFpArm(1);
   const itemHolder = new THREE.Group();
+  const fpSnowball = new THREE.Mesh(
+    new THREE.SphereGeometry(0.072, 12, 10),
+    new THREE.MeshStandardMaterial({ color: '#f3f7ff', roughness: 0.72, metalness: 0.02 })
+  );
+  fpSnowball.position.set(-0.02, 0.03, -0.17);
+  fpSnowball.visible = false;
+  rightArm.add(fpSnowball);
 
   root.add(leftArm, rightArm, itemHolder);
 
@@ -855,6 +929,7 @@ export function createFirstPersonArms(initial: AvatarAppearance, textures: Textu
   let reachTimer = 0;
   let isDrinking = false;
   let drinkBlend = 0;
+  let actionPose: ActionPose = null;
 
   const updateAppearance = (a: AvatarAppearance) => {
     sleeveMat.color.set(a.coatColor);
@@ -905,6 +980,49 @@ export function createFirstPersonArms(initial: AvatarAppearance, textures: Textu
       rightArm.rotation.set(0.32, 0.32, -0.14);
       itemHolder.position.set(swayX * 0.35, -0.11 + swayY * 0.35 + lift, -0.46);
       itemHolder.rotation.set(-0.24, Math.sin(time * 0.9) * 0.02, 0);
+      return;
+    }
+
+    if (actionPose === 'scoop') {
+      leftArm.visible = true;
+      rightArm.visible = true;
+      itemHolder.position.set(0, -10, 0);
+      const scoop = Math.sin(time * 12) * 0.04;
+      leftArm.position.set(-0.22, -0.34 + scoop, -0.44);
+      leftArm.rotation.set(0.45, -0.35, 0.22);
+      rightArm.position.set(0.18, -0.36 - scoop, -0.46);
+      rightArm.rotation.set(0.55, 0.28, -0.2);
+      return;
+    }
+    if (actionPose === 'throw_windup') {
+      leftArm.visible = true;
+      rightArm.visible = true;
+      itemHolder.position.set(0, -10, 0);
+      leftArm.position.set(-0.3, -0.26, -0.42);
+      leftArm.rotation.set(0.24, -0.18, 0.12);
+      rightArm.position.set(0.36, -0.02, -0.24);
+      rightArm.rotation.set(0.52, -0.25, -0.22);
+      return;
+    }
+    if (actionPose === 'throw_release') {
+      leftArm.visible = true;
+      rightArm.visible = true;
+      itemHolder.position.set(0, -10, 0);
+      leftArm.position.set(-0.32, -0.3, -0.44);
+      leftArm.rotation.set(0.18, -0.2, 0.1);
+      rightArm.position.set(0.1, -0.08, -0.64);
+      rightArm.rotation.set(0.08, 0.12, -0.04);
+      return;
+    }
+    if (actionPose === 'pet') {
+      leftArm.visible = true;
+      rightArm.visible = true;
+      itemHolder.position.set(0, -10, 0);
+      const stroke = Math.sin(time * 8.5);
+      leftArm.position.set(-0.32, -0.3, -0.44);
+      leftArm.rotation.set(0.2, -0.24, 0.14);
+      rightArm.position.set(0.14 + stroke * 0.04, -0.22 + Math.abs(stroke) * 0.03, -0.54 - stroke * 0.05);
+      rightArm.rotation.set(0.38, 0.12, -0.1);
       return;
     }
 
@@ -1071,6 +1189,8 @@ export function createFirstPersonArms(initial: AvatarAppearance, textures: Textu
     setConsumeRemaining,
     triggerReach: () => { reachTimer = 1; },
     setDrinking: (d) => { isDrinking = d; },
+    setActionPose: (pose: ActionPose) => { actionPose = pose; },
+    setSnowballVisible: (visible: boolean) => { fpSnowball.visible = visible; },
     animate,
   };
 }

@@ -146,7 +146,8 @@ export function resolveCameraObstruction(
   anchor: Vec3,
   desiredPos: Vec3,
   colliders: BoxCollider[],
-  padding = 0.26
+  padding = 0.34,
+  minClearDist = 0.35
 ): Vec3 {
   const dx = desiredPos.x - anchor.x;
   const dy = desiredPos.y - anchor.y;
@@ -155,21 +156,76 @@ export function resolveCameraObstruction(
   if (dist < 1e-4) return { ...anchor };
 
   const dir: Vec3 = { x: dx / dist, y: dy / dist, z: dz / dist };
+
+  // Build orthonormal right/up basis for 4 near-plane frustum corner whiskers
+  const upRefY = Math.abs(dir.y) > 0.92 ? 0 : 1;
+  const upRefZ = Math.abs(dir.y) > 0.92 ? 1 : 0;
+  let rx = dir.y * upRefZ - dir.z * upRefY;
+  let ry = dir.z * 0 - dir.x * upRefZ;
+  let rz = dir.x * upRefY - dir.y * 0;
+  const rLen = Math.hypot(rx, ry, rz) || 1;
+  rx /= rLen;
+  ry /= rLen;
+  rz /= rLen;
+  const ux = ry * dir.z - rz * dir.y;
+  const uy = rz * dir.x - rx * dir.z;
+  const uz = rx * dir.y - ry * dir.x;
+
+  const whisker = 0.2;
+  const sampleOffsets: Array<[number, number]> = [
+    [0, 0],
+    [whisker, whisker * 0.65],
+    [-whisker, whisker * 0.65],
+    [whisker, -whisker * 0.65],
+    [-whisker, -whisker * 0.65],
+  ];
+
   let closest = dist;
 
-  for (const box of colliders) {
-    if (!box.solidForCamera) continue;
-    const hit = rayIntersectBox(anchor, dir, closest, box, padding);
-    if (hit !== null && hit < closest) {
-      closest = Math.max(0.18, hit - 0.08);
+  for (const [ox, oy] of sampleOffsets) {
+    const rayOrigin: Vec3 = {
+      x: anchor.x + rx * ox + ux * oy,
+      y: anchor.y + ry * ox + uy * oy,
+      z: anchor.z + rz * ox + uz * oy,
+    };
+    for (const box of colliders) {
+      if (!box.solidForCamera) continue;
+      const hit = rayIntersectBox(rayOrigin, dir, closest, box, ox === 0 && oy === 0 ? padding : padding * 0.72);
+      if (hit !== null && hit < closest) {
+        closest = Math.max(minClearDist, hit - 0.12);
+      }
     }
   }
 
-  return {
+  const out: Vec3 = {
     x: anchor.x + dir.x * closest,
-    y: Math.max(0.45, anchor.y + dir.y * closest),
+    y: Math.max(0.5, anchor.y + dir.y * closest),
     z: anchor.z + dir.z * closest,
   };
+
+  // Final point-in-AABB safety ejection: never return a camera position inside a solidForCamera box
+  for (let pass = 0; pass < 3; pass++) {
+    let pushed = false;
+    for (const box of colliders) {
+      if (!box.solidForCamera) continue;
+      if (
+        out.x > box.minX - 0.04 &&
+        out.x < box.maxX + 0.04 &&
+        out.y > box.minY - 0.04 &&
+        out.y < box.maxY + 0.04 &&
+        out.z > box.minZ - 0.04 &&
+        out.z < box.maxZ + 0.04
+      ) {
+        out.x = out.x + (anchor.x - out.x) * 0.55;
+        out.y = Math.max(0.5, out.y + (anchor.y - out.y) * 0.55);
+        out.z = out.z + (anchor.z - out.z) * 0.55;
+        pushed = true;
+      }
+    }
+    if (!pushed) break;
+  }
+
+  return out;
 }
 
 export interface CameraFrameResult {
@@ -213,9 +269,9 @@ export function computeDualCameraFrame(
     rig.pivotZ = playerPos.z;
     rig.pivotInitialized = true;
   } else {
-    const followLambda = Math.max(11, 22 - settings.smoothing * 8);
+    const followLambda = Math.max(12, 22 - settings.smoothing * 8);
     rig.pivotX = dampValue(rig.pivotX, playerPos.x, followLambda, safeDt);
-    rig.pivotY = dampValue(rig.pivotY, playerPos.y, 13, safeDt);
+    rig.pivotY = dampValue(rig.pivotY, playerPos.y, 14, safeDt);
     rig.pivotZ = dampValue(rig.pivotZ, playerPos.z, followLambda, safeDt);
   }
 
@@ -246,55 +302,71 @@ export function computeDualCameraFrame(
   const rightX = Math.cos(rig.yaw);
   const rightZ = -Math.sin(rig.yaw);
 
-  // Anchor smoothly tracks player's shoulder/eye pivot
-  const anchor: Vec3 = {
+  // Center head/eye origin (strictly inside character column)
+  const centerOrigin: Vec3 = {
     x: rig.pivotX + rightX * rig.bobOffsetX * rig.blend,
     y: rig.pivotY + rig.currentEyeHeight + rig.bobOffsetY * rig.blend - rig.landingDip * (0.4 + 0.6 * rig.blend),
     z: rig.pivotZ + rightZ * rig.bobOffsetX * rig.blend,
   };
 
-  // Gentle interior framing automatically pulls TPP closer inside cozy rooms without mutating user settings
-  const preferredDist = isIndoors ? Math.min(settings.tppDistance, 3.15) : settings.tppDistance;
-  const shoulderOffset = (isIndoors ? 0.16 : 0.28) * (1 - rig.blend);
+  // Safe raycasted shoulder offset so narrow walls/doorframes never push the camera origin through geometry!
+  const preferredDist = isIndoors ? Math.min(settings.tppDistance, 3.1) : Math.max(2.9, settings.tppDistance);
+  const rawShoulder = (isIndoors ? 0.14 : 0.28) * (1 - rig.blend);
+  const anchorRaw: Vec3 = {
+    x: centerOrigin.x + rightX * rawShoulder,
+    y: centerOrigin.y + (0.08 * (1 - rig.blend)),
+    z: centerOrigin.z + rightZ * rawShoulder,
+  };
+  const anchor =
+    rig.blend > 0.96
+      ? centerOrigin
+      : resolveCameraObstruction(centerOrigin, anchorRaw, colliders, 0.26, 0.0);
+
   const rawDesiredDist = preferredDist * (1 - rig.blend);
   const desiredRawPos: Vec3 = {
-    x: anchor.x - forwardX * rawDesiredDist + rightX * shoulderOffset,
-    y: Math.max(rig.pivotY + 0.68, anchor.y - forwardY * rawDesiredDist + 0.36 * (1 - rig.blend)),
-    z: anchor.z - forwardZ * rawDesiredDist + rightZ * shoulderOffset,
+    x: anchor.x - forwardX * rawDesiredDist,
+    y: Math.max(rig.pivotY + 0.72, anchor.y - forwardY * rawDesiredDist + 0.34 * (1 - rig.blend)),
+    z: anchor.z - forwardZ * rawDesiredDist,
   };
 
+  // Resolve against solid walls, trees, stalls, postboxes, ceilings & fences with generous 0.34m radius padding
   const resolved = rig.blend > 0.96
     ? resolveCameraObstruction(
         { x: rig.pivotX, y: rig.pivotY + rig.currentEyeHeight * 0.85, z: rig.pivotZ },
         anchor,
         colliders,
-        0.18
+        0.2,
+        0.0
       )
-    : resolveCameraObstruction(anchor, desiredRawPos, colliders, 0.28);
+    : resolveCameraObstruction(centerOrigin, desiredRawPos, colliders, 0.34, 0.02);
 
-  // Asymmetric spring arm damping: instant pull-in to prevent wall clipping, smooth ease-out after clearing obstacles!
-  const hitDist = Math.hypot(resolved.x - anchor.x, resolved.y - anchor.y, resolved.z - anchor.z);
+  // Instant pull-in when an obstacle is closer (ZERO wall clipping frames!), smooth ease-out when clear!
+  const hitDist = Math.hypot(resolved.x - centerOrigin.x, resolved.y - centerOrigin.y, resolved.z - centerOrigin.z);
   if (rig.blend > 0.96) {
     rig.currentDistance = 0;
-  } else if (hitDist < rig.currentDistance) {
-    rig.currentDistance = dampValue(rig.currentDistance, hitDist, 28, safeDt);
+  } else if (hitDist <= rig.currentDistance) {
+    rig.currentDistance = hitDist;
   } else {
-    rig.currentDistance = dampValue(rig.currentDistance, hitDist, 7.5, safeDt);
+    rig.currentDistance = dampValue(rig.currentDistance, hitDist, 6.5, safeDt);
   }
 
   const finalScale = hitDist > 1e-4 ? Math.min(1, rig.currentDistance / hitDist) : 1;
   const position: Vec3 = outPos ?? { x: 0, y: 0, z: 0 };
-  position.x = anchor.x + (resolved.x - anchor.x) * finalScale;
-  position.y = anchor.y + (resolved.y - anchor.y) * finalScale;
-  position.z = anchor.z + (resolved.z - anchor.z) * finalScale;
+  position.x = centerOrigin.x + (resolved.x - centerOrigin.x) * finalScale;
+  position.y = Math.max(rig.pivotY + 0.55, centerOrigin.y + (resolved.y - centerOrigin.y) * finalScale);
+  position.z = centerOrigin.z + (resolved.z - centerOrigin.z) * finalScale;
 
-  const lookDist = 12;
+  // Frame full upper body naturally slightly below eye center in TPP
   const lookTarget: Vec3 = outLook ?? { x: 0, y: 0, z: 0 };
+  const lookDist = 12;
+  const tppFrameLift = (1 - rig.blend) * -0.06;
   lookTarget.x = anchor.x + forwardX * lookDist;
-  lookTarget.y = anchor.y + forwardY * lookDist;
+  lookTarget.y = anchor.y + (forwardY + tppFrameLift) * lookDist;
   lookTarget.z = anchor.z + forwardZ * lookDist;
 
-  const hideLocalBody = rig.blend > 0.52;
+  // Hide local character mesh whenever in FPP OR whenever a tight wall forces TPP camera within 1.08m of the head
+  const camToHeadDist = Math.hypot(position.x - centerOrigin.x, position.z - centerOrigin.z);
+  const hideLocalBody = rig.blend > 0.52 || (rig.blend < 0.96 && camToHeadDist < 1.08);
   const showFirstPersonArms = rig.blend > 0.72;
 
   return {

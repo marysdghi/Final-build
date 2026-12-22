@@ -1,0 +1,823 @@
+# EVERMORE — COMPLETE WORLD REIMAGINING
+## Full Visual Identity Transformation, Environment Redesign & Gameplay Preservation
+### Version: 2.0 — The English Christmas Wonderland
+
+You are the Creative Director, Lead Game Designer, Senior 3D Environment Artist, Technical Artist, UI/UX Designer, and Principal Game Developer responsible for transforming EVERMORE into a beautiful, cohesive, highly detailed, interactive Christmas world.
+
+This is a comprehensive project-wide visual transformation.
+
+You are NOT building a generic Christmas website.
+
+You are NOT creating a static Christmas diorama.
+
+You are transforming EVERMORE into a charming, explorable, living miniature Christmas world with its own architectural identity, atmosphere, personality, interactive locations, memorable characters, and carefully crafted experiences.
+
+The final result should feel like stepping into a luxurious, beautifully illustrated English Christmas storybook.
+
+---
+
+# PART 01 — CREATIVE VISION & ART DIRECTION
+
+## 1.1 The New Identity
+
+The new artistic direction is:
+
+**English Storybook Architecture × Victorian Christmas × Alpine Winter Village × Cozy Luxury**
+
+Imagine a little English Christmas village hidden inside an enchanted snow globe.
+
+A world combining:
+- Traditional English countryside architecture.
+- Victorian-era architectural details.
+- Beautiful Alpine winter landscapes.
+- Classic European Christmas decorations.
+- Cozy English cafés and boutique shops.
+- Warm golden windows against a snowy blue evening.
+- Storybook proportions and charming miniature details.
+- A sophisticated, feminine, nostalgic Christmas aesthetic.
+
+The world must feel handcrafted, intentional, warm, magical, and exceptionally detailed.
+
+Avoid generic modern buildings, futuristic architecture, simplistic game assets, flat vector aesthetics, and repetitive AI-generated-looking environments.
+
+## 1.2 Visual Language
+
+Use a consistent material and color language throughout the world.
+
+Primary colors:
+- Warm ivory.
+- Antique champagne gold.
+- Burgundy.
+- Deep forest green.
+- Chocolate brown.
+- Warm oak wood.
+- Snow white.
+- Muted winter blue.
+
+Secondary accents:
+- Dusty rose.
+- Muted cranberry.
+- Brass.
+- Aged copper.
+- Soft warm amber.
+
+Avoid excessive saturation.
+
+Do not turn every object red and green.
+
+The Christmas aesthetic should emerge through sophisticated architectural details, lighting, decorations, materials, and atmosphere.
+
+## 1.3 Visual Quality
+
+Every asset must feel intentionally designed.
+
+Use:
+- Detailed roof silhouettes.
+- Individual architectural variations.
+- Beautiful window frames.
+- Decorative wooden doors.
+- Stone foundations.
+- Brick chimneys.
+- Timber details.
+- Snow accumulation on roofs and ledges.
+- Realistic material variation.
+- Carefully placed Christmas decorations.
+- Warm emissive windows.
+
+The world should look like a premium indie adventure game, not a collection of default 3D assets.
+
+---
+
+# PART 02 — ARCHITECTURAL RECONSTRUCTION
+
+This is one of the most important parts of the transformation.
+
+The entire village architecture must follow the new English Christmas aesthetic.
+
+Do not simply apply Christmas textures to the existing buildings.
+
+Redesign the actual architectural identity.
+
+## 2.1 Residential Architecture
+
+Create a diverse collection of English countryside cottages.
+
+Architectural characteristics:
+- Steeply pitched roofs.
+- Gabled façades.
+- Timber framing.
+- Exposed wooden beams.
+- Cream-colored plaster walls.
+- Warm brick foundations.
+- Small chimneys.
+- Arched or rectangular wooden doors.
+- Multi-pane windows.
+- Decorative window boxes.
+- Snow-covered roof edges.
+- Soft golden interior lighting.
+
+Some houses should have:
+- Burgundy doors.
+- Forest-green shutters.
+- Small balconies.
+- Dormer windows.
+- Stone pathways.
+- Tiny front gardens.
+- Festive wreaths.
+
+Do not make every cottage identical.
+
+Each building must have its own silhouette, color combination, proportions, and personality.
+
+## 2.2 Commercial Buildings
+
+Commercial buildings must be visually recognizable from the outside.
+
+Create distinctive architectural identities for:
+
+- Sugarplum Café.
+- Christmas Bakery.
+- Flower & Wreath Boutique.
+- Christmas Gift Shop.
+- Toymaker Workshop.
+- Post Office.
+- Bookshop.
+- General Store.
+
+Each shop must have:
+- A unique façade.
+- An identifiable entrance.
+- Beautiful display windows.
+- A recognizable sign.
+- Appropriate architectural detailing.
+- Carefully designed Christmas decorations.
+
+A café must look like a café before the player reads its sign.
+
+A bakery must visually communicate that it is a bakery.
+
+Avoid using the same building model with different signs.
+
+## 2.3 Central Clock Tower
+
+The clock tower should become one of the village's most recognizable landmarks.
+
+Design:
+- Elegant English Victorian architecture.
+- Warm illuminated clock face.
+- Beautiful stone or brick construction.
+- Decorative roof.
+- Small architectural ornaments.
+- Snow accumulation.
+- Warm lighting at night.
+
+The tower should be visible from the central village square and serve as an important navigational landmark.
+
+## 2.4 Central Christmas Square
+
+Create a beautiful central square.
+
+It should include:
+- A magnificent central Christmas tree.
+- Elegant decorations.
+- Gift boxes.
+- Cobblestone paving.
+- Victorian street lamps.
+- Benches.
+- Small festive market details.
+- Snow-covered planters.
+- Warm illuminated surrounding buildings.
+
+The square must feel like the heart of the town.
+
+Do not overcrowd it.
+
+Keep sufficient open space for character movement and interaction.
+
+---
+
+# PART 03 — COMPLETE WORLD LAYOUT
+
+Redesign the world as a coherent, navigable miniature town.
+
+Do not randomly scatter buildings.
+
+Every location must have a logical geographical relationship with other locations.
+
+## 3.1 Main Districts
+
+Create distinct but connected districts.
+
+### A. Central Village
+
+The main social and exploration area.
+
+Includes:
+- Central Christmas Square.
+- Clock Tower.
+- Sugarplum Café.
+- Christmas Bakery.
+- Gift Shop.
+- Post Office.
+- Residential cottages.
+- Main streets and pedestrian paths.
+
+### B. Railway District
+
+Includes:
+- Central Station.
+- Railway platforms.
+- Ticket office.
+- Waiting area.
+- Vintage red Christmas train.
+- Railway tracks.
+- Small railway bridge.
+
+The railway should be integrated into the geography of the town.
+
+### C. Frozen Lake
+
+A beautiful winter location.
+
+Includes:
+- Frozen lake.
+- Snow-covered trees.
+- Small wooden bridge.
+- Snowmen.
+- Lanterns.
+- Cozy resting area.
+- Snow-covered shoreline.
+
+The lake should be visually peaceful and memorable.
+
+### D. Snowy Forest
+
+A more secluded magical area.
+
+Includes:
+- Dense snow-covered pine trees.
+- Winding forest trails.
+- Small wooden signs.
+- Hidden decorations.
+- Snow-covered clearings.
+- Lantern-lit paths.
+- Small discoveries and collectible objects.
+
+### E. Santa's Workshop
+
+A distinctive Christmas workshop.
+
+Includes:
+- A charming workshop exterior.
+- Warm illuminated windows.
+- Toymaking details.
+- Gift preparation areas.
+- Decorative machinery.
+- Wooden shelves.
+- Small workshop characters.
+
+### F. Santa's Sleigh Area
+
+Preserve the existing successful sleigh experience.
+
+Improve its integration into the new visual identity without removing its functionality.
+
+---
+
+# PART 04 — INTERIOR DESIGN
+
+Every accessible building must have an interior that feels like a real, thoughtfully designed place.
+
+Do not create generic empty rooms.
+
+Do not use one repeated interior template for every building.
+
+Each interior must have its own architectural language, furniture, props, lighting, and interactive activities.
+
+## 4.1 The Hearth
+
+A cozy English living room and the village's shared gathering space.
+
+Visual elements:
+- Large traditional fireplace.
+- Comfortable upholstered furniture.
+- Wooden beams.
+- Bookshelves.
+- Warm lamps.
+- Christmas greenery.
+- Subtle burgundy textiles.
+- A beautiful Christmas tree.
+- Rugs and cushions.
+
+This is intended to become the main shared social space in future phases.
+
+Preserve the existing planned social architecture and future live-presence functionality.
+
+## 4.2 Sugarplum Café
+
+Design a beautiful English Christmas café.
+
+Exterior:
+- Charming shopfront.
+- Warm display windows.
+- Elegant sign.
+- Festive wreath.
+- Snow-covered entrance.
+
+Interior:
+- Wooden counters.
+- Cream and burgundy color scheme.
+- Vintage furniture.
+- Display cabinets.
+- Pastry shelves.
+- Beautiful mugs.
+- Warm lighting.
+- Small decorative details.
+
+The café must support the existing and planned ordering and interaction systems.
+
+## 4.3 Toymaker Workshop
+
+Create a detailed traditional toy workshop.
+
+Include:
+- Wooden workbenches.
+- Toy shelves.
+- Small tools.
+- Gift wrapping stations.
+- Handmade wooden toys.
+- Workshop materials.
+- Warm task lighting.
+
+## 4.4 Central Station Interior
+
+Create a beautiful Victorian railway station interior.
+
+Include:
+- Ticket counter.
+- Waiting benches.
+- Station clock.
+- Wooden architectural details.
+- Decorative signage.
+- Warm lamps.
+- Luggage and travel props.
+
+## 4.5 Additional Interiors
+
+Develop appropriate interior identities for:
+- Post Office.
+- Christmas Gift Shop.
+- Bakery.
+- Radio Room.
+- Santa's Workshop.
+
+The Radio Room should feel like a nostalgic little English broadcasting studio, with vintage radio equipment, warm wooden furniture, decorative acoustic details, and a cozy atmosphere.
+
+It should support the planned music-listening interaction.
+
+---
+
+# PART 05 — INTERACTIVE CHRISTMAS EXPERIENCES
+
+The world must not become a static architectural showcase.
+
+The player must have reasons to explore, discover, interact, and return.
+
+Preserve existing functional systems and improve their presentation.
+
+## 5.1 Christmas Gift Experience
+
+Design a complete gift experience.
+
+The interaction should feel delightful and carefully animated.
+
+The experience includes:
+1. Discovering a gift.
+2. Interacting with the gift station or recipient.
+3. Selecting a gift.
+4. Choosing packaging.
+5. Selecting ribbon and decorative details.
+6. Previewing the wrapped gift.
+7. Confirming the gift.
+8. Watching a beautiful wrapping animation.
+9. Receiving or sending the completed gift.
+
+Gift packaging should support different combinations of:
+- Wrapping paper.
+- Ribbons.
+- Bows.
+- Gift tags.
+- Decorative ornaments.
+- Colors and patterns.
+
+Every stage should have visual feedback.
+
+Do not reduce this to a basic form or dropdown.
+
+## 5.2 Christmas Post Office
+
+Create a charming interactive post office.
+
+Include:
+- Letter writing.
+- Envelope selection.
+- Stamp selection.
+- Wax seals.
+- Decorative paper.
+- Gift and letter delivery interactions.
+
+The visual experience should feel like preparing a real Christmas letter.
+
+## 5.3 Radio Room
+
+Create an interactive radio experience.
+
+Allow players to:
+- Enter the radio room.
+- Interact with the vintage radio.
+- Browse available music.
+- Select a station or track.
+- Start and stop playback.
+- Adjust volume.
+
+The interface should match the physical environment.
+
+## 5.4 Christmas Exploration
+
+Add meaningful discoveries throughout the world.
+
+Examples:
+- Hidden presents.
+- Decorative ornaments.
+- Small interactive characters.
+- Secret pathways.
+- Interesting environmental animations.
+- Unique objects in shops.
+- Seasonal surprises.
+
+Exploration should reward curiosity.
+
+Do not add meaningless collectibles everywhere.
+
+---
+
+# PART 06 — CHARACTERS & ANIMATION
+
+Characters must belong naturally to this storybook world.
+
+Develop a consistent character art direction.
+
+Visual characteristics:
+- Charming proportions.
+- Carefully designed winter clothing.
+- Soft, appealing silhouettes.
+- Beautiful material details.
+- Classic Christmas fashion.
+- Appropriate accessories.
+
+Clothing palette:
+- Burgundy.
+- Cream.
+- Forest green.
+- Chocolate brown.
+- Muted winter colors.
+
+Preserve the existing player character and movement systems where possible.
+
+Improve:
+- Walking animations.
+- Idle animations.
+- Interaction animations.
+- Entering and leaving buildings.
+- Gift-related animations.
+- Character-to-object interactions.
+
+Characters should feel alive rather than static decorations.
+
+---
+
+# PART 07 — ENVIRONMENTAL ATMOSPHERE
+
+The world should feel alive.
+
+Implement appropriate environmental effects:
+
+- Continuous gentle snowfall.
+- Different snowfall intensities.
+- Snow accumulation.
+- Warm illuminated windows.
+- Flickering lanterns.
+- Fireplace animations.
+- Subtle tree movement.
+- Ambient particles.
+- Train movement.
+- Atmospheric fog where appropriate.
+- Day and night lighting variations if supported by the existing design.
+
+Maintain visual clarity.
+
+Do not cover the screen with excessive particle effects.
+
+Every effect should enhance the atmosphere rather than distract from gameplay.
+
+---
+
+# PART 08 — COMPLETE UI/UX REDESIGN
+
+All game interfaces must follow the new visual identity.
+
+This includes:
+- Main menu.
+- Settings.
+- Interaction prompts.
+- Location labels.
+- Inventory.
+- Gift interfaces.
+- Post office interfaces.
+- Radio interfaces.
+- Character menus.
+- Navigation.
+- Notifications.
+- Loading screens.
+- Transition screens.
+
+## 8.1 UI Style
+
+Use:
+- Refined serif typography for titles.
+- Elegant readable typography for interface text.
+- Burgundy and warm ivory.
+- Muted gold accents.
+- Subtle ornamental borders.
+- Soft translucent surfaces when appropriate.
+- Beautiful but restrained iconography.
+
+The UI must feel like part of the same world.
+
+Avoid:
+- Generic modern dashboards.
+- Oversized interface panels.
+- Excessive HUD elements.
+- Bright neon colors.
+- Unnecessary decorative frames.
+- Large persistent location labels.
+- UI covering important gameplay areas.
+
+Prioritize the environment and player experience.
+
+## 8.2 Interaction Feedback
+
+Every interaction should have appropriate feedback.
+
+Examples:
+- Subtle hover response.
+- Beautiful selection states.
+- Small animation when opening menus.
+- Smooth transitions.
+- Clear confirmation states.
+- Elegant notification presentation.
+
+The experience should feel polished without becoming slow or cumbersome.
+
+---
+
+# PART 09 — CAMERA, MOVEMENT & WORLD EXPLORATION
+
+Preserve the established camera and movement architecture.
+
+The world must remain comfortable to navigate.
+
+Requirements:
+- Logical navigation paths.
+- Correct collision boundaries.
+- No walking through fireplaces, walls, furniture, or other solid objects.
+- No characters becoming trapped in building geometry.
+- Correct interior and exterior transitions.
+- Appropriate camera boundaries.
+- Smooth camera movement.
+- Consistent scale and proportions.
+
+Every new building must be properly integrated into collision and navigation systems.
+
+Do not sacrifice gameplay functionality for visual quality.
+
+---
+
+# PART 10 — TECHNICAL ARCHITECTURE & ASSET PIPELINE
+
+Before making changes, inspect the actual repository.
+
+Identify:
+- Existing frameworks.
+- Rendering engine.
+- Scene architecture.
+- Asset directory.
+- Existing models and textures.
+- Character systems.
+- Camera systems.
+- Interaction systems.
+- UI architecture.
+- Audio architecture.
+- Existing backend and data systems.
+
+Do not assume the repository matches a generic template.
+
+Respect the current architecture.
+
+If the project uses a React-based interface and Phaser world, preserve the separation between React UI and Phaser world systems.
+
+If the actual project uses another established rendering architecture, work within that architecture instead.
+
+Create reusable asset systems for:
+- Residential buildings.
+- Commercial buildings.
+- Roofs.
+- Windows.
+- Doors.
+- Chimneys.
+- Street lamps.
+- Trees.
+- Furniture.
+- Decorations.
+- Signs.
+- Interior props.
+
+However, modularity must not make every building look identical.
+
+Use modular components with unique combinations and custom details.
+
+Maintain:
+- Consistent scale.
+- Consistent material quality.
+- Correct lighting.
+- Appropriate asset optimization.
+- Reusable interaction components.
+- Organized scene structure.
+
+---
+
+# PART 11 — IMPLEMENTATION STRATEGY
+
+Do not attempt an uncontrolled redesign of the entire project in one destructive pass.
+
+Work in structured phases.
+
+## Phase 0 — Existing Project Audit
+
+Inspect the existing implementation.
+
+Document:
+- What currently works.
+- What is visually outdated.
+- What needs architectural replacement.
+- What should remain unchanged.
+- What needs additional development.
+
+Identify dependencies between visual changes and gameplay systems.
+
+Do not start by deleting or replacing existing systems.
+
+## Phase 1 — Visual Foundation
+
+Establish:
+- Final color palette.
+- Architectural reference language.
+- Material standards.
+- Lighting standards.
+- Environmental scale.
+- Building proportions.
+- UI design system.
+
+Create a representative visual prototype before applying the new design everywhere.
+
+## Phase 2 — Village Architecture
+
+Transform:
+- Central square.
+- Residential cottages.
+- Commercial buildings.
+- Clock tower.
+- Railway district.
+- Frozen lake.
+- Snowy forest.
+- Santa's locations.
+
+Ensure geographical coherence.
+
+## Phase 3 — Building Interiors
+
+Redesign every accessible interior.
+
+Ensure each location has a distinctive atmosphere and functional interactions.
+
+## Phase 4 — Characters and Environmental Detail
+
+Improve characters, animations, lighting, snowfall, decorative assets, and environmental life.
+
+## Phase 5 — UI and Interaction Refinement
+
+Apply the new visual identity consistently across all interfaces.
+
+## Phase 6 — Functional Testing and Polish
+
+Test every existing and newly implemented system.
+
+Check:
+- Movement.
+- Collisions.
+- Building entry and exit.
+- Camera behavior.
+- Interaction prompts.
+- Gift workflows.
+- Post office workflows.
+- Radio functionality.
+- Train movement.
+- Snow effects.
+- Audio.
+- Responsive interface behavior.
+
+Do not mark a feature complete simply because its interface looks finished.
+
+---
+
+# PART 12 — STRICT PRESERVATION REQUIREMENTS
+
+The following existing project decisions and features must be preserved unless a technical incompatibility is demonstrated.
+
+1. The snow globe concept and its existing approved interior world.
+2. The burgundy ribbon and snowflake medallion.
+3. The successful Santa sleigh experience.
+4. Adjustable snowfall.
+5. Globe rotation and shaking.
+6. The established character movement approach.
+7. Existing working location transitions.
+8. The planned railway and train functionality.
+9. The planned shared Hearth architecture.
+10. Existing gift, letter, and personalization concepts.
+11. The established development architecture.
+
+Do not remove a working feature just because redesigning it is easier.
+
+If an existing feature needs modification, preserve its functionality and explain the reason for the change.
+
+---
+
+# PART 13 — QUALITY ACCEPTANCE CRITERIA
+
+The redesign is only successful if:
+
+### Art Direction
+- The entire world shares one recognizable artistic identity.
+- Buildings have distinct architectural personalities.
+- The village feels like an English Christmas storybook.
+- Materials and lighting feel cohesive.
+- The world is detailed without being visually cluttered.
+
+### Environment
+- The central square is recognizable.
+- Streets and paths connect logically.
+- Every district has a distinct identity.
+- Buildings have convincing interiors.
+- The environment encourages exploration.
+
+### Gameplay
+- Existing interactions remain functional.
+- Collision boundaries are correct.
+- Every accessible location works.
+- New interactive experiences have real functionality.
+- The player can navigate naturally.
+
+### UI
+- All interfaces belong to the new visual identity.
+- The environment remains the main focus.
+- Interactions are intuitive.
+- Animations are smooth and appropriately restrained.
+
+### Performance
+- Asset quality is balanced with rendering performance.
+- No unnecessary dependencies.
+- No broken references.
+- No console errors.
+- No accidental loss of existing features.
+
+---
+
+# FINAL CREATIVE DIRECTION
+
+EVERMORE should feel like a tiny English Christmas village that someone has spent years lovingly building and decorating.
+
+Every cottage should feel like it has a story.
+
+Every shop should feel like a place the player genuinely wants to enter.
+
+Every street should invite exploration.
+
+Every window should suggest that something warm and magical is happening inside.
+
+Every interaction should feel thoughtfully designed.
+
+The result should combine the charm of a classic English Christmas illustration with the depth and interactivity of a premium indie adventure game.
+
+**Do not create a generic Christmas game. Create EVERMORE.**
+
+Preserve its soul, elevate its architecture, enrich its details, and make the entire world feel like one beautiful, living Christmas story.

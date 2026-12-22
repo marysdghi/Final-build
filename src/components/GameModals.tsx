@@ -8,7 +8,6 @@ import {
   Gift,
   Lock,
   Mail,
-  MapPin,
   Moon,
   Music,
   Pause,
@@ -50,7 +49,6 @@ import {
 } from '../game/types';
 import {
   AVATAR_PRESETS,
-  BUILDINGS,
   CAFE_MENU,
   COLLECTIBLES,
   CRAFT_RECIPES,
@@ -62,10 +60,10 @@ import {
   RIBBON_COLORS,
   STORY_BOOKS,
   TRAIN_STATIONS,
-  TRAIN_WAYPOINTS,
   WRAPPING_PAPERS,
 } from '../game/worldData';
 import { patchAvatarField } from '../game/avatarLogic';
+import { EnchantedVillageMap } from './EnchantedVillageMap';
 import { ExpansionModals } from './ExpansionModals';
 import { CinemaModal, WishWallModal } from './CinemaModal';
 import { WardrobePreview } from './WardrobePreview';
@@ -208,6 +206,8 @@ interface GameModalsProps {
   onToggleTimeOfDay?: () => void;
   onCinemaScreeningChange?: (active: boolean) => void;
   onWishPinned?: (text: string) => void;
+  onSetWaypoint?: (loc: (typeof EVERMORE_LOCATIONS)[number]) => void;
+  onOpenMailbox?: () => void;
 }
 
 const formatKey = (code: string) => code.replace(/^Key/, '').replace(/^Digit/, '');
@@ -260,12 +260,13 @@ export const GameModals: React.FC<GameModalsProps> = ({
   onToggleTimeOfDay,
   onCinemaScreeningChange,
   onWishPinned,
+  onSetWaypoint,
+  onOpenMailbox,
 }) => {
   // Local form states
   const [rebinding, setRebinding] = useState(false);
   const [selectedMapId, setSelectedMapId] = useState<string>('station');
   const [hoveredMapId, setHoveredMapId] = useState<string | null>(null);
-  const [mapZoom, setMapZoom] = useState<1 | 1.5>(1);
   const [treeTab, setTreeTab] = useState<'ornaments' | 'code'>('ornaments');
   const [ornaments, setOrnaments] = useState<MemoryOrnament[]>(() => loadMemoryOrnaments());
   const [ornNote, setOrnNote] = useState('');
@@ -494,13 +495,24 @@ export const GameModals: React.FC<GameModalsProps> = ({
       <div
         role="dialog"
         aria-modal="true"
-        className={`evermore-parchment relative max-h-[90dvh] w-full overflow-y-auto rounded-lg p-4 sm:p-6 md:p-7 ${modal === 'wardrobe' ? 'max-w-[min(96vw,780px)]' : 'max-w-[min(96vw,700px)]'}`}
+        className={`evermore-parchment relative max-h-[93dvh] w-full overflow-y-auto rounded-2xl ${
+          modal === 'map'
+            ? 'max-w-[min(98vw,1220px)] p-2.5 sm:p-4 md:p-5'
+            : modal === 'wardrobe'
+              ? 'max-w-[min(96vw,780px)] p-4 sm:p-6 md:p-7'
+              : 'max-w-[min(96vw,700px)] p-4 sm:p-6 md:p-7'
+        }`}
+        style={
+          modal === 'map'
+            ? { background: '#F7EBD5', border: '2px solid #C5A267', color: '#2B1D17' }
+            : undefined
+        }
       >
         <button
           type="button"
           aria-label="Close dialog"
           onClick={onClose}
-          className="absolute top-4 right-4 flex h-9 w-9 items-center justify-center rounded-full text-[#4d352a] transition-colors hover:bg-[#681d2a]/10"
+          className="absolute top-3 right-3 z-20 flex h-9 w-9 items-center justify-center rounded-full border border-[#C6A15B]/50 bg-[#F9F8F3]/90 text-[#762536] transition-colors hover:bg-[#762536] hover:text-[#F9F8F3] sm:top-4 sm:right-4"
         >
           <X className="h-5 w-5" />
         </button>
@@ -574,10 +586,13 @@ export const GameModals: React.FC<GameModalsProps> = ({
 
             <div className="evermore-ornament-rule my-4" />
 
-            {/* Consolidated World Atmosphere & Audio / Radio Controls */}
+            {/* Consolidated Local Comfort/Audio & World Atmosphere Controls */}
             <div className="grid gap-4 md:grid-cols-2">
               <div className="space-y-3 rounded-md border border-[#a77a45]/35 bg-[#fbf5e9]/75 p-3">
-                <div className="text-xs font-semibold tracking-wider text-[#681d2a] uppercase">World Atmosphere</div>
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-xs font-semibold tracking-wider text-[#681d2a] uppercase">World Atmosphere</span>
+                  <span className="rounded-full border border-[#a77a45]/40 bg-[#f7eedf] px-2 py-0.5 text-[9px] font-semibold uppercase tracking-wider text-[#664b3d]">Local view</span>
+                </div>
                 {onToggleTimeOfDay && (
                   <div>
                     <div className="mb-1.5 text-[11px] font-semibold text-[#5a3d31]">Time of Day</div>
@@ -664,6 +679,17 @@ export const GameModals: React.FC<GameModalsProps> = ({
                   >
                     SFX: {audioSettings.sfxVolume > 0.01 ? 'On' : 'Off'}
                   </button>
+                  <button
+                    type="button"
+                    onClick={() => onUpdateAudioSettings({ ...audioSettings, voiceEnabled: !(audioSettings.voiceEnabled ?? true) })}
+                    className={`flex items-center gap-1 rounded border px-2.5 py-1 text-[11px] font-semibold ${
+                      (audioSettings.voiceEnabled ?? true)
+                        ? 'border-[#a77a45] bg-[#183b32] text-[#f1e8d9]'
+                        : 'border-[#a77a45]/40 bg-[#f6ecda] text-[#6e5242]'
+                    }`}
+                  >
+                    NPC Voice: {(audioSettings.voiceEnabled ?? true) ? 'On' : 'Off'}
+                  </button>
                 </div>
                 <div>
                   <div className="mb-1 flex items-center gap-1 text-[11px] font-semibold text-[#5a3d31]">
@@ -694,6 +720,8 @@ export const GameModals: React.FC<GameModalsProps> = ({
                   onChange={(v) => onUpdateAudioSettings({ ...audioSettings, ambienceVolume: v })} />
                 <SliderRow label="Sound Effects" value={audioSettings.sfxVolume} min={0} max={1} step={0.05}
                   onChange={(v) => onUpdateAudioSettings({ ...audioSettings, sfxVolume: v })} />
+                <SliderRow label="NPC Voices" value={audioSettings.voiceVolume ?? 0.85} min={0} max={1} step={0.05}
+                  onChange={(v) => onUpdateAudioSettings({ ...audioSettings, voiceVolume: v })} />
               </div>
             </div>
 
@@ -713,229 +741,24 @@ export const GameModals: React.FC<GameModalsProps> = ({
           </div>
         )}
 
-        {/* EVERMORE VILLAGE GUIDE — ONE-CLICK STORYBOOK VICTORIAN MAP */}
+        {/* EVERMORE ENCHANTED VILLAGE MAP — ILLUSTRATED STORYBOOK SVG MAP */}
         {modal === 'map' && (() => {
-          const preview = EVERMORE_LOCATIONS.find((l) => l.id === (hoveredMapId ?? selectedMapId)) ?? EVERMORE_LOCATIONS[0];
-          const railPath = TRAIN_WAYPOINTS.map((p, i) => `${i === 0 ? 'M' : 'L'} ${p.x.toFixed(1)} ${p.z.toFixed(1)}`).join(' ') + ' Z';
-          const viewHalf = mapZoom === 1 ? 36 : 24;
-          const vx = mapZoom === 1 ? -36 : Math.max(-22, Math.min(22, hud.playerX * 0.5)) - viewHalf;
-          const vz = mapZoom === 1 ? -36 : Math.max(-22, Math.min(22, hud.playerZ * 0.5)) - viewHalf;
-          const hasLiveTrain = typeof hud.trainX === 'number' && typeof hud.trainZ === 'number';
           const goTo = (lm: (typeof EVERMORE_LOCATIONS)[number]) => {
             setSelectedMapId(lm.id);
             onTeleport(lm.x, lm.z, lm.yaw, lm.name);
             onClose();
           };
           return (
-            <div>
-              <div className="flex flex-wrap items-baseline justify-between gap-2">
-                <div>
-                  <h2 className="font-display text-3xl font-semibold text-[#391c22]">Evermore Village Guide</h2>
-                  <p className="mt-0.5 text-xs text-[#664b3d]">
-                    Tap any numbered pin or destination to travel immediately · <strong>{hud.trainStatusText}</strong>
-                  </p>
-                </div>
-                <div className="flex items-center gap-1.5">
-                  <button
-                    type="button"
-                    onClick={() => setMapZoom((z) => (z === 1 ? 1.5 : 1))}
-                    className="rounded border border-[#a77a45]/60 bg-[#fbf5e9] px-2.5 py-1 text-xs font-semibold text-[#391c22] hover:bg-[#eadbc0]"
-                  >
-                    Zoom: {mapZoom === 1 ? '1× Full Village' : '1.5× Detail'}
-                  </button>
-                </div>
-              </div>
-              <div className="evermore-ornament-rule my-3" />
-
-              <div className="grid gap-4 md:grid-cols-[1.22fr_1fr]">
-                <div className="relative aspect-square overflow-hidden rounded-md border-2 border-[#8a6134] bg-[#efe3c8] p-2 shadow-inner">
-                  <svg viewBox={`${vx} ${vz} ${viewHalf * 2} ${viewHalf * 2}`} className="h-full w-full">
-                    <defs>
-                      <radialGradient id="evermoreParchment" cx="50%" cy="48%" r="62%">
-                        <stop offset="0%" stopColor="#faf3e3" />
-                        <stop offset="72%" stopColor="#efe1c3" />
-                        <stop offset="100%" stopColor="#d9c39b" />
-                      </radialGradient>
-                      <pattern id="evermoreHatch" width="2" height="2" patternUnits="userSpaceOnUse" patternTransform="rotate(45)">
-                        <line x1="0" y1="0" x2="0" y2="2" stroke="#6f90a8" strokeWidth="0.3" opacity="0.45" />
-                      </pattern>
-                    </defs>
-
-                    {/* Aged snow-globe parchment medallion */}
-                    <circle cx="0" cy="0" r="34.8" fill="url(#evermoreParchment)" stroke="#681d2a" strokeWidth="0.7" />
-                    <circle cx="0" cy="0" r="33.4" fill="none" stroke="#a77a45" strokeWidth="0.35" strokeDasharray="1.4 0.9" />
-                    <line x1="0" y1="-34.5" x2="0" y2="34.5" stroke="#8a6c4b" strokeWidth="0.22" opacity="0.35" />
-
-                    {/* Evergreen Whispering Woods canopy clusters */}
-                    {[
-                      [-24, -22], [-27, -14], [-28, -5], [-25, 16], [-18, 25], [-9, 27],
-                      [8, 26], [19, 24], [27, 13], [27, -19], [20, -25], [8, -28], [-8, -27],
-                    ].map(([tx, tz], i) => (
-                      <g key={i} transform={`translate(${tx},${tz})`} opacity="0.72">
-                        <circle r="2.3" fill="#21493b" />
-                        <circle cx="-0.45" cy="-0.45" r="1.25" fill="#3b6e58" />
-                      </g>
-                    ))}
-
-                    {/* Frostbell Skating Pond */}
-                    <ellipse cx="11.2" cy="13.6" rx="7.6" ry="5.4" fill="#9dbbd1" stroke="#4d6d85" strokeWidth="0.45" />
-                    <ellipse cx="11.2" cy="13.6" rx="7.1" ry="4.9" fill="url(#evermoreHatch)" />
-                    <text x="11.2" y="14.2" textAnchor="middle" fontSize="1.65" fill="#244057" fontFamily="Georgia, serif" fontStyle="italic">Frostbell Pond</text>
-
-                    {/* Cobbled village lanes */}
-                    <g stroke="#d4c09e" strokeWidth="2.8" strokeLinecap="round" fill="none">
-                      <line x1="0" y1="0" x2="0" y2="-13" />
-                      <line x1="0" y1="0" x2="-12" y2="3" />
-                      <line x1="0" y1="0" x2="-10" y2="14" />
-                      <line x1="0" y1="0" x2="11" y2="7" />
-                      <line x1="0" y1="0" x2="21.5" y2="-9" />
-                      <line x1="0" y1="0" x2="2.4" y2="16" />
-                    </g>
-
-                    {/* Grand Memory Tree Square plaza */}
-                    <circle cx="0" cy="0" r="9.6" fill="#f3e9d4" stroke="#8a6c4b" strokeWidth="0.45" />
-                    <circle cx="0" cy="0" r="2.1" fill="#183b32" stroke="#c99d5a" strokeWidth="0.35" />
-                    <polygon points="0,-1.3 0.4,-0.3 1.3,-0.3 0.6,0.3 0.85,1.2 0,0.65 -0.85,1.2 -0.6,0.3 -1.3,-0.3 -0.4,-0.3" fill="#e8c47a" />
-
-                    {/* Alpine Express railway track spline */}
-                    <path d={railPath} fill="none" stroke="#5b1c26" strokeWidth="0.95" />
-                    <path d={railPath} fill="none" stroke="#f3e4c7" strokeWidth="0.35" strokeDasharray="1.1 1.1" />
-
-                    {/* Station platform highlight */}
-                    <rect x="20.7" y="-13.8" width="4.4" height="9.6" rx="0.5" fill="#681d2a" opacity="0.28" stroke="#681d2a" strokeWidth="0.3" />
-
-                    {/* Actual building footprints */}
-                    {BUILDINGS.map((b) => (
-                      <g key={b.id} transform={`translate(${b.centerX},${b.centerZ}) rotate(${(-b.rotationY * 180) / Math.PI})`}>
-                        <rect
-                          x={-b.width / 2}
-                          y={-b.depth / 2}
-                          width={b.width}
-                          height={b.depth}
-                          rx="0.4"
-                          fill={b.style === 'station' ? '#681d2a' : b.enterable ? '#8b5d3b' : '#b79772'}
-                          stroke="#3a241b"
-                          strokeWidth="0.3"
-                        />
-                      </g>
-                    ))}
-
-                    {/* Dashed antique-gold preview route line to hovered/selected pin */}
-                    <line
-                      x1={hud.playerX}
-                      y1={hud.playerZ}
-                      x2={preview.x}
-                      y2={preview.z}
-                      stroke="#b88128"
-                      strokeWidth="0.68"
-                      strokeDasharray="1.3 1.0"
-                    />
-
-                    {/* Live moving Alpine Express train marker */}
-                    {hasLiveTrain && (
-                      <g
-                        transform={`translate(${hud.trainX!.toFixed(2)}, ${hud.trainZ!.toFixed(2)}) rotate(${(-(hud.trainYaw ?? 0) * 180) / Math.PI})`}
-                      >
-                        <circle r="2.6" fill="#ffd278" opacity="0.35" />
-                        <rect x="-1.05" y="-2.1" width="2.1" height="4.2" rx="0.55" fill="#7d1b28" stroke="#ffe5a3" strokeWidth="0.35" />
-                        <circle cx="0" cy="-1.25" r="0.42" fill="#ffe5a3" />
-                      </g>
-                    )}
-
-                    {/* One-click numbered landmark pins */}
-                    {EVERMORE_LOCATIONS.map((lm, i) => {
-                      const isSel = lm.id === preview.id;
-                      const pinColor = lm.id === 'radio_room' ? '#263850' : lm.category === 'station' ? '#8c4b1e' : isSel ? '#183b32' : '#681d2a';
-                      return (
-                        <g
-                          key={lm.id}
-                          transform={`translate(${lm.x}, ${lm.z})`}
-                          className="cursor-pointer"
-                          role="button"
-                          aria-label={`Travel to ${lm.name}`}
-                          onMouseEnter={() => setHoveredMapId(lm.id)}
-                          onMouseLeave={() => setHoveredMapId(null)}
-                          onClick={() => goTo(lm)}
-                        >
-                          {isSel && <circle r="3.1" fill="#c99d5a" opacity="0.4" />}
-                          <circle r={isSel ? 2.15 : 1.75} fill={pinColor} stroke="#faf3e3" strokeWidth="0.42" />
-                          <text y="0.68" textAnchor="middle" fontSize="1.78" fontWeight="bold" fill="#faf3e3" fontFamily="Georgia, serif">
-                            {i + 1}
-                          </text>
-                        </g>
-                      );
-                    })}
-
-                    {/* Live "You are here" directional arrow */}
-                    <g transform={`translate(${hud.playerX}, ${hud.playerZ}) rotate(${(-hud.playerYaw * 180) / Math.PI})`}>
-                      <circle r="2.2" fill="#e8c47a" opacity="0.35" />
-                      <polygon points="0,-2.6 1.5,1.5 0,0.55 -1.5,1.5" fill="#e8b45c" stroke="#2b1d17" strokeWidth="0.38" />
-                    </g>
-
-                    {/* Compass Rose */}
-                    <g transform="translate(27,-27)">
-                      <circle r="3.6" fill="#faf3e3" stroke="#8a6134" strokeWidth="0.3" opacity="0.9" />
-                      <polygon points="0,-2.9 0.75,0 0,0.75 -0.75,0" fill="#681d2a" />
-                      <polygon points="0,2.9 0.75,0 0,-0.75 -0.75,0" fill="#183b32" />
-                      <text y="-3.9" textAnchor="middle" fontSize="1.9" fontWeight="bold" fill="#391c22" fontFamily="Georgia, serif">N</text>
-                    </g>
-                  </svg>
-                  <div className="mt-1 flex flex-wrap items-center justify-center gap-3 text-[10px] text-[#5c4030]">
-                    <span className="flex items-center gap-1"><span className="inline-block h-2 w-2 rounded-full bg-[#e8b45c] border border-[#2b1d17]" /> You</span>
-                    <span className="flex items-center gap-1"><span className="inline-block h-2 w-2.5 rounded-sm bg-[#7d1b28] border border-[#c99d5a]" /> Live Train</span>
-                    <span className="flex items-center gap-1"><span className="inline-block h-0.5 w-3 bg-[#5b1c26]" /> Railway</span>
-                    <span className="flex items-center gap-1"><span className="inline-block h-0.5 w-3 border-b border-dashed border-[#b88128]" /> Route</span>
-                  </div>
-                </div>
-
-                {/* Instant Preview Card + One-Click Destination Directory */}
-                <div className="flex flex-col gap-2">
-                  <div className="rounded-md border border-[#a77a45]/60 bg-[#fbf5e9] p-3">
-                    <div className="flex items-center justify-between gap-2 text-[10px] font-semibold uppercase tracking-widest text-[#681d2a]">
-                      <span>{hoveredMapId ? 'Previewing' : 'Current Highlight'}</span>
-                      <span className="rounded bg-[#eadbc0] px-1.5 py-0.5 text-[#391c22]">{preview.category}</span>
-                    </div>
-                    <div className="mt-0.5 font-display text-xl font-semibold text-[#391c22]">{preview.name}</div>
-                    <div className="text-xs text-[#6e5242]">{preview.desc}</div>
-                    <div className="mt-2 flex items-center justify-between text-[11px] text-[#183b32]">
-                      <span className="flex items-center gap-1"><TrainFront className="h-3.5 w-3.5" /> {hud.trainDoorsOpen ? 'Doors open at station' : `Next: ${hud.trainNextStationName ?? 'Central Station'}`}</span>
-                      <span className="font-semibold">1 click travels</span>
-                    </div>
-                  </div>
-
-                  <div className="max-h-72 space-y-1 overflow-y-auto pr-1">
-                    {EVERMORE_LOCATIONS.map((lm, i) => {
-                      const active = lm.id === preview.id;
-                      return (
-                        <button
-                          key={lm.id}
-                          type="button"
-                          onMouseEnter={() => setHoveredMapId(lm.id)}
-                          onMouseLeave={() => setHoveredMapId(null)}
-                          onClick={() => goTo(lm)}
-                          className={`flex w-full items-center gap-2.5 rounded border px-2.5 py-1.5 text-left text-xs transition ${
-                            active
-                              ? 'border-[#183b32] bg-[#183b32] text-[#f7eedf]'
-                              : 'border-[#a77a45]/35 bg-[#f6ecda] text-[#3a201b] hover:bg-[#ebdbb9]'
-                          }`}
-                        >
-                          <span className={`flex h-5 w-5 shrink-0 items-center justify-center rounded-full font-display text-[11px] font-bold ${
-                            active ? 'bg-[#e8c47a] text-[#1c1410]' : 'bg-[#681d2a] text-[#faf3e3]'
-                          }`}>
-                            {i + 1}
-                          </span>
-                          <span className="min-w-0 flex-1">
-                            <span className="block truncate font-semibold">{lm.name}</span>
-                            <span className={`block truncate text-[10px] ${active ? 'text-[#e5d8bf]' : 'text-[#6e5242]'}`}>{lm.desc}</span>
-                          </span>
-                          <MapPin className="h-3.5 w-3.5 shrink-0 opacity-70" />
-                        </button>
-                      );
-                    })}
-                  </div>
-                </div>
-              </div>
-            </div>
+            <EnchantedVillageMap
+              hud={hud}
+              selectedId={selectedMapId}
+              hoveredId={hoveredMapId}
+              onSelect={setSelectedMapId}
+              onHover={setHoveredMapId}
+              onNavigate={goTo}
+              onSetWaypoint={onSetWaypoint ? (loc) => { onSetWaypoint(loc); onClose(); } : undefined}
+              onOpenMailbox={onOpenMailbox}
+            />
           );
         })()}
 
@@ -1195,15 +1018,27 @@ export const GameModals: React.FC<GameModalsProps> = ({
                     className="w-full rounded border border-[#a77a45]/50 bg-[#fbf5e9] px-3 py-2 text-sm text-[#2b1d17]"
                   />
                 </div>
-                <button
-                  type="button"
-                  disabled={isWrapping}
-                  onClick={startWrapSequence}
-                  className="evermore-btn-forest flex w-full items-center justify-center gap-2 rounded-md py-2.5 text-sm font-semibold disabled:opacity-60"
-                >
-                  <Gift className="h-4 w-4" />
-                  {isWrapping ? 'Wrapping Your Gift…' : 'Wrap & Hold Gift Box'}
-                </button>
+                <div className="grid gap-2 sm:grid-cols-[1.25fr_1fr]">
+                  <button
+                    type="button"
+                    disabled={isWrapping}
+                    onClick={startWrapSequence}
+                    className="evermore-btn-forest flex w-full items-center justify-center gap-2 rounded-md py-2.5 text-sm font-semibold disabled:opacity-60"
+                  >
+                    <Gift className="h-4 w-4" />
+                    {isWrapping ? 'Wrapping Your Gift…' : 'Wrap & Hold Gift Box'}
+                  </button>
+                  {onOpenMailbox && (
+                    <button
+                      type="button"
+                      onClick={() => onOpenMailbox()}
+                      className="evermore-btn-burgundy flex w-full items-center justify-center gap-2 rounded-md px-3 py-2.5 text-xs font-semibold"
+                    >
+                      <Mail className="h-4 w-4" />
+                      Send to a Friend’s Postbox
+                    </button>
+                  )}
+                </div>
               </div>
             </div>
           );
@@ -2060,27 +1895,27 @@ export const GameModals: React.FC<GameModalsProps> = ({
                     key={ch.id}
                     type="button"
                     onClick={() => onSetRadioChannel(ch.id)}
-                    className={`rounded-md border p-3 text-left transition-colors ${
+                    className={`rounded-md border p-3 text-left transition-opacity ${
                       active
-                        ? 'border-[#681d2a] bg-[#681d2a] text-[#f7eedf]'
-                        : 'border-[#a77a45]/40 bg-[#f7eedf] text-[#3a251c] hover:bg-[#eadbc0]'
+                        ? 'border-[#681d2a] bg-[#681d2a] text-[#fffdf7] shadow-sm'
+                        : 'border-[#a77a45]/60 bg-[#fffdf7] text-[#2b1d17] hover:bg-[#f4e8d0]'
                     }`}
                   >
                     <div className="flex items-center justify-between gap-2 text-sm font-semibold">
                       <span>{ch.name}</span>
-                      {active && <span className="text-[10px] uppercase tracking-wider opacity-90">{hud.radioPlaying ? 'Playing' : 'Paused'}</span>}
+                      {active && <span className="text-[10px] font-bold uppercase tracking-wider text-[#f6d587]">{hud.radioPlaying ? 'Playing' : 'Paused'}</span>}
                     </div>
-                    <div className={`mt-1 text-xs ${active ? 'text-[#f0e4ce]' : 'text-[#664b3d]'}`}>{ch.mood}</div>
-                    <div className={`mt-0.5 text-[10px] uppercase tracking-wider ${active ? 'text-[#e8c47a]' : 'text-[#87654a]'}`}>{ch.location}</div>
+                    <div className={`mt-1 text-xs ${active ? 'text-[#f7eedf]' : 'text-[#5a3f32]'}`}>{ch.mood}</div>
+                    <div className={`mt-0.5 text-[10px] font-semibold uppercase tracking-wider ${active ? 'text-[#e8c47a]' : 'text-[#762536]/80'}`}>{ch.location}</div>
                   </button>
                 );
               })}
             </div>
-            <div className="mt-4 flex flex-wrap items-center justify-center gap-3">
+            <div className="mt-4 flex flex-wrap items-center justify-center gap-2.5">
               <button
                 type="button"
                 onClick={onToggleRadio}
-                className="evermore-btn-forest flex items-center gap-2 rounded px-5 py-2 text-sm font-semibold"
+                className="evermore-btn-forest flex items-center gap-2 rounded px-4 py-2 text-xs font-semibold sm:text-sm"
               >
                 {hud.radioPlaying ? <Pause className="h-4 w-4" /> : <Play className="h-4 w-4" />}
                 {hud.radioPlaying ? 'Pause Record' : 'Play Record'}
@@ -2088,10 +1923,10 @@ export const GameModals: React.FC<GameModalsProps> = ({
               <button
                 type="button"
                 onClick={() => onUpdateAudioSettings({ ...audioSettings, musicEnabled: !(audioSettings.musicEnabled ?? true) })}
-                className={`flex items-center gap-1.5 rounded border px-3.5 py-2 text-xs font-semibold ${
+                className={`flex items-center gap-1.5 rounded border px-3 py-2 text-xs font-semibold ${
                   (audioSettings.musicEnabled ?? true)
                     ? 'border-[#183b32] bg-[#183b32] text-[#f7eedf]'
-                    : 'border-[#a77a45]/40 bg-[#f6ecda] text-[#5c4030]'
+                    : 'border-[#a77a45]/50 bg-[#f6ecda] text-[#5c4030]'
                 }`}
               >
                 <Music className="h-3.5 w-3.5" /> Music: {(audioSettings.musicEnabled ?? true) ? 'On' : 'Off'}
@@ -2099,29 +1934,42 @@ export const GameModals: React.FC<GameModalsProps> = ({
               <button
                 type="button"
                 onClick={() => onUpdateAudioSettings({ ...audioSettings, ambienceEnabled: !(audioSettings.ambienceEnabled ?? true) })}
-                className={`flex items-center gap-1.5 rounded border px-3.5 py-2 text-xs font-semibold ${
+                className={`flex items-center gap-1.5 rounded border px-3 py-2 text-xs font-semibold ${
                   (audioSettings.ambienceEnabled ?? true)
                     ? 'border-[#183b32] bg-[#183b32] text-[#f7eedf]'
-                    : 'border-[#a77a45]/40 bg-[#f6ecda] text-[#5c4030]'
+                    : 'border-[#a77a45]/50 bg-[#f6ecda] text-[#5c4030]'
                 }`}
               >
                 <Wind className="h-3.5 w-3.5" /> Ambience: {(audioSettings.ambienceEnabled ?? true) ? 'On' : 'Off'}
               </button>
               <button
                 type="button"
+                onClick={() => onUpdateAudioSettings({ ...audioSettings, voiceEnabled: !(audioSettings.voiceEnabled ?? true) })}
+                className={`flex items-center gap-1.5 rounded border px-3 py-2 text-xs font-semibold ${
+                  (audioSettings.voiceEnabled ?? true)
+                    ? 'border-[#183b32] bg-[#183b32] text-[#f7eedf]'
+                    : 'border-[#a77a45]/50 bg-[#f6ecda] text-[#5c4030]'
+                }`}
+              >
+                Voices: {(audioSettings.voiceEnabled ?? true) ? 'On' : 'Off'}
+              </button>
+              <button
+                type="button"
                 onClick={() => onUpdateAudioSettings({ ...audioSettings, muted: !audioSettings.muted })}
-                className="evermore-btn-burgundy flex items-center gap-2 rounded px-5 py-2 text-sm font-semibold"
+                className="evermore-btn-burgundy flex items-center gap-2 rounded px-4 py-2 text-xs font-semibold sm:text-sm"
               >
                 <Volume2 className="h-4 w-4" /> {audioSettings.muted ? 'Unmute All' : 'Mute All'}
               </button>
             </div>
-            <div className="mx-auto mt-5 grid max-w-lg gap-3 sm:grid-cols-3">
+            <div className="mx-auto mt-5 grid max-w-2xl gap-3 sm:grid-cols-2 md:grid-cols-4">
               <SliderRow label="Music" value={audioSettings.musicVolume} min={0} max={1} step={0.05}
                 onChange={(v) => onUpdateAudioSettings({ ...audioSettings, musicVolume: v })} />
               <SliderRow label="Ambience" value={audioSettings.ambienceVolume} min={0} max={1} step={0.05}
                 onChange={(v) => onUpdateAudioSettings({ ...audioSettings, ambienceVolume: v })} />
               <SliderRow label="SFX" value={audioSettings.sfxVolume} min={0} max={1} step={0.05}
                 onChange={(v) => onUpdateAudioSettings({ ...audioSettings, sfxVolume: v })} />
+              <SliderRow label="NPC Voices" value={audioSettings.voiceVolume ?? 0.85} min={0} max={1} step={0.05}
+                onChange={(v) => onUpdateAudioSettings({ ...audioSettings, voiceVolume: v })} />
             </div>
           </div>
         )}

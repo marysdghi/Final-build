@@ -61,6 +61,11 @@ export interface TextureBundle {
   squareSignRight: THREE.CanvasTexture;
   plaidFabric: THREE.CanvasTexture;
   doorMat: THREE.CanvasTexture;
+  leatherBookCover: THREE.CanvasTexture;
+  leatherBookSpine: THREE.CanvasTexture;
+  parlorWindow: THREE.CanvasTexture;
+  cloudSoft: THREE.CanvasTexture;
+  shopSigns: Record<string, THREE.CanvasTexture>;
   dispose: () => void;
 }
 
@@ -940,6 +945,179 @@ export function createTextureBundle(): TextureBundle {
   dmCtx.fillText('EVERMORE', 128, 66);
   const doorMat = finalizeTexture(dmC, 1, 1, true);
 
+  // 29. Embossed Burgundy Leather Book Cover & Spine with Gold Snowflake Filigree
+  const [bkC, bkCtx] = makeCanvas(512, 384);
+  bkCtx.fillStyle = '#4e131e';
+  bkCtx.fillRect(0, 0, 512, 384);
+  const bkRand = seededRand(812);
+  for (let i = 0; i < 1600; i++) {
+    bkCtx.fillStyle = bkRand() > 0.5 ? 'rgba(98, 28, 40, 0.25)' : 'rgba(30, 6, 12, 0.25)';
+    bkCtx.fillRect(bkRand() * 512, bkRand() * 384, 3, 2);
+  }
+  bkCtx.strokeStyle = '#d4a657';
+  bkCtx.lineWidth = 6;
+  bkCtx.strokeRect(20, 20, 472, 344);
+  bkCtx.lineWidth = 2;
+  bkCtx.strokeRect(32, 32, 448, 320);
+  // Central gold snowflake crest
+  bkCtx.save();
+  bkCtx.translate(256, 192);
+  bkCtx.strokeStyle = '#e6c278';
+  bkCtx.lineWidth = 4;
+  for (let i = 0; i < 6; i++) {
+    bkCtx.save();
+    bkCtx.rotate((i * Math.PI) / 3);
+    bkCtx.beginPath();
+    bkCtx.moveTo(0, 0);
+    bkCtx.lineTo(0, -68);
+    bkCtx.moveTo(0, -34);
+    bkCtx.lineTo(-16, -48);
+    bkCtx.moveTo(0, -34);
+    bkCtx.lineTo(16, -48);
+    bkCtx.moveTo(0, -52);
+    bkCtx.lineTo(-10, -62);
+    bkCtx.moveTo(0, -52);
+    bkCtx.lineTo(10, -62);
+    bkCtx.stroke();
+    bkCtx.restore();
+  }
+  bkCtx.restore();
+  const leatherBookCover = finalizeTexture(bkC, 1, 1, true);
+
+  const [bsC, bsCtx] = makeCanvas(512, 128);
+  bsCtx.fillStyle = '#47111b';
+  bsCtx.fillRect(0, 0, 512, 128);
+  // Raised ribs & gold filigree bands along the leather book spine
+  [92, 148, 364, 420].forEach((bx) => {
+    bsCtx.fillStyle = '#2d080f';
+    bsCtx.fillRect(bx - 6, 0, 12, 128);
+    bsCtx.fillStyle = '#d9ae62';
+    bsCtx.fillRect(bx - 2, 0, 4, 128);
+  });
+  bsCtx.strokeStyle = '#d9ae62';
+  bsCtx.lineWidth = 3;
+  bsCtx.strokeRect(10, 10, 492, 108);
+  bsCtx.save();
+  bsCtx.translate(256, 64);
+  for (let i = 0; i < 8; i++) {
+    bsCtx.rotate(Math.PI / 4);
+    bsCtx.beginPath();
+    bsCtx.moveTo(0, 0);
+    bsCtx.lineTo(0, -28);
+    bsCtx.stroke();
+  }
+  bsCtx.restore();
+  bsCtx.fillStyle = '#e8c47a';
+  bsCtx.font = 'italic 18px Georgia, serif';
+  bsCtx.textAlign = 'center';
+  bsCtx.fillText('✦', 120, 70);
+  bsCtx.fillText('✦', 392, 70);
+  const leatherBookSpine = finalizeTexture(bsC, 1, 1, true);
+
+  // 30. Tall Mullioned Winter Study Window showing soft twilight blue sky & snowy pine silhouettes
+  const [pwC, pwCtx] = makeCanvas(512, 768);
+  const skyGrad = pwCtx.createLinearGradient(0, 0, 0, 768);
+  skyGrad.addColorStop(0, '#1e3252');
+  skyGrad.addColorStop(0.55, '#466a94');
+  skyGrad.addColorStop(0.84, '#92b4d6');
+  skyGrad.addColorStop(1, '#c8dcee');
+  pwCtx.fillStyle = skyGrad;
+  pwCtx.fillRect(0, 0, 512, 768);
+  // Distant misty Alpine slope
+  pwCtx.fillStyle = '#2d4669';
+  pwCtx.beginPath();
+  pwCtx.moveTo(0, 520);
+  pwCtx.lineTo(130, 390);
+  pwCtx.lineTo(250, 470);
+  pwCtx.lineTo(380, 350);
+  pwCtx.lineTo(512, 460);
+  pwCtx.lineTo(512, 768);
+  pwCtx.lineTo(0, 768);
+  pwCtx.closePath();
+  pwCtx.fill();
+  // Soft snowy pine silhouettes outside
+  const drawPanePine = (px: number, py: number, s: number, col: string) => {
+    pwCtx.fillStyle = col;
+    for (let t = 0; t < 4; t++) {
+      pwCtx.beginPath();
+      pwCtx.moveTo(px, py - s * (2.6 - t * 0.45));
+      pwCtx.lineTo(px - s * (0.95 - t * 0.14), py - s * (1.2 - t * 0.42));
+      pwCtx.lineTo(px + s * (0.95 - t * 0.14), py - s * (1.2 - t * 0.42));
+      pwCtx.closePath();
+      pwCtx.fill();
+    }
+    pwCtx.fillStyle = 'rgba(222, 236, 250, 0.55)';
+    pwCtx.beginPath();
+    pwCtx.moveTo(px, py - s * 2.6);
+    pwCtx.lineTo(px - s * 0.4, py - s * 2.0);
+    pwCtx.lineTo(px + s * 0.4, py - s * 2.0);
+    pwCtx.closePath();
+    pwCtx.fill();
+  };
+  drawPanePine(92, 660, 76, '#1a2d47');
+  drawPanePine(210, 690, 58, '#233b59');
+  drawPanePine(388, 675, 84, '#182840');
+  // Gentle snowfall bokeh dots outside the panes
+  const pwRand = seededRand(1225);
+  for (let i = 0; i < 110; i++) {
+    const r = 1.5 + pwRand() * 4.5;
+    pwCtx.fillStyle = `rgba(240, 248, 255, ${0.22 + pwRand() * 0.5})`;
+    pwCtx.beginPath();
+    pwCtx.arc(pwRand() * 512, pwRand() * 768, r, 0, Math.PI * 2);
+    pwCtx.fill();
+  }
+  // Frost vignette around outer glass edges
+  const frost = pwCtx.createRadialGradient(256, 360, 110, 256, 384, 460);
+  frost.addColorStop(0, 'rgba(255,255,255,0)');
+  frost.addColorStop(1, 'rgba(205,228,248,0.28)');
+  pwCtx.fillStyle = frost;
+  pwCtx.fillRect(0, 0, 512, 768);
+  const parlorWindow = finalizeTexture(pwC, 1, 1, true);
+
+  // 31. Soft painterly twilight cloud puff for Alpine backdrop
+  const [clC, clCtx] = makeCanvas(256, 128);
+  const clGrad = clCtx.createRadialGradient(128, 64, 10, 128, 64, 118);
+  clGrad.addColorStop(0, 'rgba(176, 198, 232, 0.55)');
+  clGrad.addColorStop(0.5, 'rgba(104, 128, 168, 0.28)');
+  clGrad.addColorStop(1, 'rgba(30, 44, 72, 0)');
+  clCtx.fillStyle = clGrad;
+  clCtx.fillRect(0, 0, 256, 128);
+  const cloudSoft = finalizeTexture(clC, 1, 1, true);
+
+  // 32. Distinctive Hand-Painted English Commercial Shopfront Signs
+  const makeShopSign = (title: string, subtitle: string, bg: string, border: string, fg: string) => {
+    const [c, ctx] = makeCanvas(512, 128);
+    ctx.fillStyle = bg;
+    ctx.fillRect(0, 0, 512, 128);
+    ctx.strokeStyle = border;
+    ctx.lineWidth = 8;
+    ctx.strokeRect(8, 8, 496, 112);
+    ctx.lineWidth = 2;
+    ctx.strokeRect(18, 18, 476, 92);
+    ctx.fillStyle = fg;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.font = 'bold 42px Georgia, serif';
+    ctx.fillText(title, 256, subtitle ? 52 : 66);
+    if (subtitle) {
+      ctx.font = 'italic 20px Georgia, serif';
+      ctx.fillStyle = border;
+      ctx.fillText(subtitle, 256, 90);
+    }
+    return finalizeTexture(c, 1, 1, true);
+  };
+  const shopSigns: Record<string, THREE.CanvasTexture> = {
+    sugarplum_cafe: makeShopSign('SUGARPLUM CAFÉ', 'Cocoa · Pastries · Tea', '#5e1724', '#dfc080', '#fbf3e3'),
+    the_hearth: makeShopSign('THE HEARTH', 'Warm Fire & Old Tales', '#2d1b15', '#d4a657', '#f7ead3'),
+    secret_post: makeShopSign('POST OFFICE', 'Letters & Royal Mail', '#5e1a24', '#e3c07a', '#faf0dd'),
+    santas_workshop: makeShopSign('TOYMAKER SHOP', 'Wooden Toys & Wrapping', '#163c31', '#dfc080', '#fbf3e3'),
+    house_nw1: makeShopSign('CHRISTMAS BAKERY', 'Mince Pies & Gingerbread', '#521922', '#e0be78', '#fcf3e3'),
+    house_ne1: makeShopSign('GIFT & NUTCRACKER', 'Ribbons · Keepsakes', '#183a30', '#dfc080', '#faf2e2'),
+    house_mid_w: makeShopSign('FLOWER & WREATH', 'Holly · Pine · Candles', '#233c32', '#d7b46a', '#f7eedd'),
+    house_e1: makeShopSign('BOOKSHOP & INN', 'Fireside Stories & Tea', '#262b38', '#d9b46d', '#faf1df'),
+    house_w1: makeShopSign('GENERAL STORE', 'Wool · Spice · Lanterns', '#3c241b', '#dab36c', '#faf0dd'),
+  };
+
   const all = [
     cobble, cobbleBump, snowBump, woodFloor, walnutDark, roofSlate, stoneWall,
     stoneBump, brickWall, pondIce, windowLit, windowArched, clockFace,
@@ -947,6 +1125,8 @@ export function createTextureBundle(): TextureBundle {
     snowflakeSprite, contactShadow, cafeMenuBoard, cafeTileFloor,
     hearthPainting, workshopBoard, postStampChart, stationSign, stationBoard,
     squareSignLeft, squareSignRight, plaidFabric, doorMat,
+    leatherBookCover, leatherBookSpine, parlorWindow, cloudSoft,
+    ...Object.values(shopSigns),
   ];
 
   return {
@@ -982,6 +1162,11 @@ export function createTextureBundle(): TextureBundle {
     squareSignRight,
     plaidFabric,
     doorMat,
+    leatherBookCover,
+    leatherBookSpine,
+    parlorWindow,
+    cloudSoft,
+    shopSigns,
     dispose: () => all.forEach((t) => t.dispose()),
   };
 }
