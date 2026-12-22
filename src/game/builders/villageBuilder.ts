@@ -12,6 +12,7 @@ import {
   COBBLESTONE_LANES,
   COLLECTIBLES,
   domeHorizontalRadiusAtY,
+  getOuterPerimeterForestPositions,
   getVillageLowGreeneryPositions,
   getVillageTreePositions,
   POND_CENTER,
@@ -1883,6 +1884,65 @@ export function buildVillageScene(textures: TextureBundle): VillageSceneHandles 
     root.add(inst);
   });
 
+  // 11a. Dense Layered Outer Snow-Globe Alpine Spruce Forest (mountain foothills & SW/SE rim)
+  const outerForest = getOuterPerimeterForestPositions();
+  if (outerForest.length > 0) {
+    const oc = outerForest.length;
+    const oTrunk = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.16, 0.28, 1.55, 6), mats.darkWoodMat, oc);
+    const oMat = new THREE.MeshStandardMaterial({ color: '#14352d', roughness: 0.92 });
+    const oInst1 = new THREE.InstancedMesh(pineGeo1, oMat, oc);
+    const oInst2 = new THREE.InstancedMesh(pineGeo2, oMat, oc);
+    const oInst3 = new THREE.InstancedMesh(pineGeo3, oMat, oc);
+    const oInst4 = new THREE.InstancedMesh(pineGeo4, oMat, oc);
+    const oSnow1 = new THREE.InstancedMesh(pineSnowGeo1, mats.snowRoofMat, oc);
+    const oSnow2 = new THREE.InstancedMesh(pineSnowGeo2, mats.snowRoofMat, oc);
+    const oDummy = new THREE.Object3D();
+    const oTint = new THREE.Color();
+    outerForest.forEach((t, i) => {
+      const { x, z, scale: s, baseY } = t;
+      oDummy.position.set(x, baseY + 0.65 * s, z);
+      oDummy.rotation.set(0, i * 1.43 + 0.3, 0);
+      oDummy.scale.set(s, s, s);
+      oDummy.updateMatrix();
+      oTrunk.setMatrixAt(i, oDummy.matrix);
+
+      oDummy.position.set(x, baseY + 1.85 * s, z);
+      oDummy.updateMatrix();
+      oInst1.setMatrixAt(i, oDummy.matrix);
+
+      oDummy.position.set(x, baseY + 2.25 * s, z);
+      oDummy.updateMatrix();
+      oSnow1.setMatrixAt(i, oDummy.matrix);
+
+      oDummy.position.set(x, baseY + 2.95 * s, z);
+      oDummy.rotation.y += 0.55;
+      oDummy.updateMatrix();
+      oInst2.setMatrixAt(i, oDummy.matrix);
+
+      oDummy.position.set(x, baseY + 3.95 * s, z);
+      oDummy.rotation.y += 0.55;
+      oDummy.updateMatrix();
+      oInst3.setMatrixAt(i, oDummy.matrix);
+
+      oDummy.position.set(x, baseY + 4.82 * s, z);
+      oDummy.updateMatrix();
+      oInst4.setMatrixAt(i, oDummy.matrix);
+
+      oDummy.position.set(x, baseY + 5.15 * s, z);
+      oDummy.updateMatrix();
+      oSnow2.setMatrixAt(i, oDummy.matrix);
+
+      oTint.setHSL(0.45 + (i % 5) * 0.01, 0.34, 0.13 + (i % 4) * 0.028);
+      [oInst1, oInst2, oInst3, oInst4].forEach((inst) => inst.setColorAt(i, oTint));
+    });
+    [oTrunk, oInst1, oInst2, oInst3, oInst4, oSnow1, oSnow2].forEach((inst) => {
+      inst.instanceMatrix.needsUpdate = true;
+      if (inst.instanceColor) inst.instanceColor.needsUpdate = true;
+      inst.computeBoundingSphere();
+      root.add(inst);
+    });
+  }
+
   // 11b. Low Snow-Dusted Evergreen Shrubs & Frosted Alpine Granite Boulders (soft landscape transitions!)
   const lowGreenery = getVillageLowGreeneryPositions();
   const shrubItems = lowGreenery.filter((g) => g.kind === 'shrub');
@@ -2766,7 +2826,7 @@ function buildQuoins(w: number, h: number, d: number, mats: SharedMats): THREE.G
           new THREE.BoxGeometry(longX ? 0.52 : 0.32, 0.36, longX ? 0.32 : 0.52),
           mats.creamTrimMat
         );
-        q.position.set(cx + (cx > 0 ? -0.02 : 0.02), 0.38 + r * 0.54, cz + (cz > 0 ? -0.02 : 0.02));
+        q.position.set(cx + (cx > 0 ? 0.04 : -0.04), 0.38 + r * 0.54, cz + (cz > 0 ? 0.04 : -0.04));
         qg.add(q);
       }
     }
@@ -3028,54 +3088,46 @@ function buildBuildingMesh(
   );
   const trimMat = new THREE.MeshStandardMaterial({ color: b.trimColor, roughness: 0.68 });
 
-  // ── HERO LANDMARK: Reconstructed Gothic-Victorian Evermore Clock Tower ──
+  // ── HERO LANDMARK: Restored Classic Gothic-Victorian Evermore Clock Tower ──
   if (b.style === 'clocktower') {
     const bw = b.width;
     const bd = b.depth;
-    // Battered stone foundation plinth with stepped water table
-    const plinth = new THREE.Mesh(new THREE.BoxGeometry(bw + 1.15, 3.2, bd + 1.15), mats.stoneMat);
-    plinth.position.y = 1.6;
-    const plinthCap = new THREE.Mesh(new THREE.BoxGeometry(bw + 1.35, 0.28, bd + 1.35), mats.creamTrimMat);
-    plinthCap.position.y = 3.28;
-    // Main brick-and-stone stepped shaft
-    const shaft = new THREE.Mesh(new THREE.BoxGeometry(bw, b.height - 5.2, bd), mats.stoneMat);
-    shaft.position.y = (b.height - 5.2) / 2 + 2.8;
+    // Grounded stone foundation plinth with cream water table cap
+    const plinth = new THREE.Mesh(new THREE.BoxGeometry(bw + 0.8, 2.8, bd + 0.8), mats.stoneMat);
+    plinth.position.y = 1.4;
+    const plinthCap = new THREE.Mesh(new THREE.BoxGeometry(bw + 1.0, 0.24, bd + 1.0), mats.creamTrimMat);
+    plinthCap.position.y = 2.86;
+    // Clean continuous dressed-stone shaft (restores balanced proportions without bulky overhanging gallery)
+    const shaft = new THREE.Mesh(new THREE.BoxGeometry(bw, b.height, bd), mats.stoneMat);
+    shaft.position.y = b.height / 2;
     shaft.castShadow = true;
-    // Corbeled overhanging upper clock gallery
-    const gallery = new THREE.Mesh(new THREE.BoxGeometry(bw + 0.72, 4.4, bd + 0.72), mats.brickMat);
-    gallery.position.y = b.height - 2.4;
-    gallery.castShadow = true;
-    const galBase = new THREE.Mesh(new THREE.BoxGeometry(bw + 0.96, 0.45, bd + 0.96), mats.creamTrimMat);
-    galBase.position.y = b.height - 4.65;
-    const galCornice = new THREE.Mesh(new THREE.BoxGeometry(bw + 1.05, 0.48, bd + 1.05), mats.creamTrimMat);
-    galCornice.position.y = b.height - 0.1;
-    g.add(plinth, plinthCap, shaft, gallery, galBase, galCornice);
+    shaft.receiveShadow = true;
+    g.add(plinth, plinthCap, shaft);
 
-    // Corner stepped stone buttresses + Gothic corner pinnacle spires
-    for (const cx of [-bw / 2 - 0.22, bw / 2 + 0.22]) {
-      for (const cz of [-bd / 2 - 0.22, bd / 2 + 0.22]) {
-        const lowerButt = new THREE.Mesh(new THREE.BoxGeometry(0.92, 6.2, 0.92), mats.stoneMat);
-        lowerButt.position.set(cx, 3.1, cz);
-        const upperButt = new THREE.Mesh(new THREE.BoxGeometry(0.66, b.height - 5.8, 0.66), mats.stoneMat);
-        upperButt.position.set(cx * 0.97, 6.2 + (b.height - 5.8) / 2, cz * 0.97);
-        const pinShaft = new THREE.Mesh(new THREE.BoxGeometry(0.76, 1.35, 0.76), mats.creamTrimMat);
-        pinShaft.position.set(cx * 1.05, b.height + 0.7, cz * 1.05);
-        const pin = new THREE.Mesh(new THREE.ConeGeometry(0.54, 2.55, 4), mats.roofSlateMat);
-        pin.position.set(cx * 1.05, b.height + 2.65, cz * 1.05);
+    // 4 Corner stone buttresses topped with classic Gothic corner pinnacle spires + brass finials
+    for (const cx of [-bw / 2 - 0.14, bw / 2 + 0.14]) {
+      for (const cz of [-bd / 2 - 0.14, bd / 2 + 0.14]) {
+        const butt = new THREE.Mesh(new THREE.BoxGeometry(0.65, b.height, 0.65), mats.stoneMat);
+        butt.position.set(cx, b.height / 2, cz);
+        butt.castShadow = true;
+        const pin = new THREE.Mesh(new THREE.ConeGeometry(0.45, 2.2, 4), mats.roofSlateMat);
+        pin.position.set(cx, b.height + 1.1, cz);
         pin.rotation.y = Math.PI / 4;
-        const pinCap = new THREE.Mesh(new THREE.SphereGeometry(0.15, 6, 6), mats.brassMat);
-        pinCap.position.set(cx * 1.05, b.height + 3.96, cz * 1.05);
-        g.add(lowerButt, upperButt, pinShaft, pin, pinCap);
+        const pinCap = new THREE.Mesh(new THREE.SphereGeometry(0.14, 6, 6), mats.brassMat);
+        pinCap.position.set(cx, b.height + 2.26, cz);
+        g.add(butt, pin, pinCap);
       }
     }
 
-    // String courses & lancet Gothic mullioned windows
-    for (const sy of [6.4, 9.8]) {
-      const band = new THREE.Mesh(new THREE.BoxGeometry(bw + 0.72, 0.36, bd + 0.72), mats.creamTrimMat);
+    // 4 Refined horizontal cream string courses
+    for (const sy of [3.6, 8.2, b.height - 5.2, b.height - 0.6]) {
+      const band = new THREE.Mesh(new THREE.BoxGeometry(bw + 0.56, 0.34, bd + 0.56), mats.creamTrimMat);
       band.position.y = sy;
       g.add(band);
     }
-    for (const wy of [4.9, 8.2]) {
+
+    // Tall glowing arched Gothic windows on all 4 facades
+    for (const wy of [5.6, 9.9]) {
       for (const [wx, wz, ry] of [
         [0, bd / 2 + 0.08, 0],
         [0, -bd / 2 - 0.08, Math.PI],
@@ -3085,20 +3137,20 @@ function buildBuildingMesh(
         const w = new THREE.Mesh(new THREE.PlaneGeometry(1.5, 2.35), mats.windowArchedMat);
         w.position.set(wx, wy, wz);
         w.rotation.y = ry;
-        const frame = new THREE.Mesh(new THREE.BoxGeometry(1.8, 2.52, 0.14), mats.creamTrimMat);
+        const frame = new THREE.Mesh(new THREE.BoxGeometry(1.78, 2.52, 0.14), mats.creamTrimMat);
         frame.position.set(wx * 0.99, wy, wz * 0.99);
         frame.rotation.y = ry;
         g.add(frame, w);
       }
     }
 
-    // Gabled arched oak entrance porch facing square with twin brass lanterns
+    // Gabled arched oak entrance porch facing square with warm lantern glow
     const ctPorch = buildArchPorch(2.65, 1.0, 2.85, mats, '#2e3440', true, '#4e2722');
     ctPorch.position.set(0, 0, bd / 2 + 0.56);
     g.add(ctPorch);
     addGlowSprite(g, textures, 0, 1.65, bd / 2 + 1.45, 5.4, 0.5, '#ffbe58');
 
-    // 4 Triangular clock gable pediments + illuminated Roman-numeral clock dials!
+    // 4 Illuminated Roman numeral clock dials inside carved brass torus bezels (flush on upper shaft)
     const clkMat = new THREE.MeshStandardMaterial({
       color: '#ffffff',
       map: textures.clockFace,
@@ -3107,20 +3159,13 @@ function buildBuildingMesh(
       emissiveIntensity: 1.55,
       roughness: 0.22,
     });
-    const faceGeo = new THREE.CircleGeometry(1.62, 28);
-    const bezelGeo = new THREE.TorusGeometry(1.7, 0.17, 10, 28);
-    const pedGableShape = new THREE.Shape();
-    pedGableShape.moveTo(-2.5, 0);
-    pedGableShape.lineTo(2.5, 0);
-    pedGableShape.lineTo(0, 2.2);
-    pedGableShape.closePath();
-    const pedGeo = new THREE.ExtrudeGeometry(pedGableShape, { depth: 0.45, bevelEnabled: false });
-
+    const faceGeo = new THREE.CircleGeometry(1.58, 28);
+    const bezelGeo = new THREE.TorusGeometry(1.66, 0.16, 10, 28);
     [
-      [0, b.height - 2.35, bd / 2 + 0.42, 0],
-      [0, b.height - 2.35, -bd / 2 - 0.42, Math.PI],
-      [bw / 2 + 0.42, b.height - 2.35, 0, Math.PI / 2],
-      [-bw / 2 - 0.42, b.height - 2.35, 0, -Math.PI / 2],
+      [0, b.height - 2.6, bd / 2 + 0.12, 0],
+      [0, b.height - 2.6, -bd / 2 - 0.12, Math.PI],
+      [bw / 2 + 0.12, b.height - 2.6, 0, Math.PI / 2],
+      [-bw / 2 - 0.12, b.height - 2.6, 0, -Math.PI / 2],
     ].forEach(([fx, fy, fz, fry]) => {
       const f = new THREE.Mesh(faceGeo, clkMat);
       f.position.set(fx, fy, fz);
@@ -3128,65 +3173,35 @@ function buildBuildingMesh(
       const bz = new THREE.Mesh(bezelGeo, mats.brassMat);
       bz.position.set(fx, fy, fz);
       bz.rotation.y = fry;
-      const ped = new THREE.Mesh(pedGeo, mats.stoneMat);
-      ped.position.set(fx, b.height + 0.1, fz);
-      ped.rotation.y = fry;
-      ped.translateZ(-0.22);
-      g.add(f, bz, ped);
+      g.add(f, bz);
     });
-    addGlowSprite(g, textures, 0, b.height - 2.35, bd / 2 + 1.25, 6.8, 0.58, '#ffd47e');
+    addGlowSprite(g, textures, 0, b.height - 2.6, bd / 2 + 0.95, 6.4, 0.55, '#ffd47e');
 
-    // Open Arched Belfry Lantern above Clock Gallery with REAL suspended brass bell!
-    const belfryY = b.height + 0.2;
-    const belfryH = 2.65;
-    for (let i = 0; i < 8; i++) {
-      const a = (i / 8) * Math.PI * 2 + Math.PI / 8;
-      const p = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.18, belfryH, 8), mats.creamTrimMat);
-      p.position.set(Math.cos(a) * 1.95, belfryY + belfryH / 2, Math.sin(a) * 1.95);
-      g.add(p);
-    }
-    const belfryBell = new THREE.Mesh(new THREE.CylinderGeometry(0.32, 0.72, 1.05, 16), mats.brassMat);
-    belfryBell.position.y = belfryY + 1.35;
-    const belfryRing = new THREE.Mesh(new THREE.CylinderGeometry(2.25, 2.25, 0.34, 8), mats.creamTrimMat);
-    belfryRing.position.y = belfryY + belfryH + 0.12;
-    g.add(belfryBell, belfryRing);
+    // Classic steep octagonal Gothic slate spire rising directly from the crowned roofline
+    const spireH = b.roofHeight + 1.6;
+    const spire = new THREE.Mesh(new THREE.ConeGeometry(bw * 0.72, spireH, 8), mats.roofSlateMat);
+    spire.position.y = b.height + spireH / 2 - 0.1;
+    spire.castShadow = true;
+    const spireSnow = new THREE.Mesh(new THREE.ConeGeometry(bw * 0.62, b.roofHeight * 0.58, 8), mats.snowRoofMat);
+    spireSnow.position.y = b.height + spireH * 0.63;
+    const finial = new THREE.Mesh(new THREE.OctahedronGeometry(0.48, 0), mats.brassMat);
+    finial.position.y = b.height + spireH + 0.12;
+    animatedRefs.clockFlag = null;
 
-    // Steep octagonal spire rising above open belfry lantern + fluttering burgundy pennant
-    const spireBaseY = belfryY + belfryH + 0.2;
-    const spireH = Math.max(4.8, b.roofHeight - 1.0);
-    const spire = new THREE.Mesh(new THREE.ConeGeometry(2.65, spireH, 8), mats.roofSlateMat);
-    spire.position.y = spireBaseY + spireH / 2;
-    const spireSnow = new THREE.Mesh(new THREE.ConeGeometry(2.25, spireH * 0.55, 8), mats.snowRoofMat);
-    spireSnow.position.y = spireBaseY + spireH * 0.72;
-    const finial = new THREE.Mesh(new THREE.OctahedronGeometry(0.45, 0), mats.brassMat);
-    finial.position.y = spireBaseY + spireH + 0.22;
-    const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.055, 0.08, 2.4, 8), mats.brassMat);
-    pole.position.y = spireBaseY + spireH + 1.45;
-    const flagShape = new THREE.Shape();
-    flagShape.moveTo(0, 0.36);
-    flagShape.lineTo(1.85, 0.0);
-    flagShape.lineTo(0, -0.36);
-    flagShape.closePath();
-    const flagMesh = new THREE.Mesh(
-      new THREE.ShapeGeometry(flagShape),
-      new THREE.MeshStandardMaterial({ color: '#8d1b2c', roughness: 0.65, side: THREE.DoubleSide })
-    );
-    flagMesh.position.set(0.04, spireBaseY + spireH + 2.3, 0);
-    animatedRefs.clockFlag = flagMesh;
-
-    // Festive evergreen garlands wrapping clock gallery cornice
+    // Subtle evergreen garlands draped beneath the upper clock string course
     for (const [gx, gz, gry] of [
-      [0, bd / 2 + 0.56, 0],
-      [0, -bd / 2 - 0.56, Math.PI],
-      [bw / 2 + 0.56, 0, Math.PI / 2],
-      [-bw / 2 - 0.56, 0, -Math.PI / 2],
+      [0, bd / 2 + 0.34, 0],
+      [0, -bd / 2 - 0.34, Math.PI],
+      [bw / 2 + 0.34, 0, Math.PI / 2],
+      [-bw / 2 - 0.34, 0, -Math.PI / 2],
     ]) {
-      const gar = makeGarlandSwag(bw + 0.5, 0.38, mats, 7);
-      gar.position.set(gx, b.height - 4.75, gz);
+      const gar = makeGarlandSwag(bw + 0.2, 0.34, mats, 7);
+      gar.position.set(gx, b.height - 5.25, gz);
       gar.rotation.y = gry;
       g.add(gar);
     }
-    g.add(spire, spireSnow, finial, pole, flagMesh);
+
+    g.add(spire, spireSnow, finial);
     return g;
   }
 
@@ -3460,11 +3475,8 @@ function buildBuildingMesh(
       ped.position.set(hw + 0.26, 3.45, 0);
       ped.rotation.y = Math.PI / 4;
       ped.scale.set(0.32, 1, 1.15);
-      // Iconic crimson cylindrical Victorian Royal Mail pillar postbox beside door
-      const postbox = buildVictorianPostbox(mats);
-      postbox.position.set(hw + 0.82, 0, hd * 0.62);
       const postChim = buildBrickChimney(-hw * 0.48, h + b.roofHeight * 0.56, -hd * 0.32, 2.6, 2, mats);
-      g.add(quoins, cupola, ped, postbox, postChim);
+      g.add(quoins, cupola, ped, postChim);
       chimneyPositions.push(new THREE.Vector3(b.centerX - hw * 0.48, h + b.roofHeight * 0.56 + 3.0, b.centerZ - hd * 0.32));
     }
 

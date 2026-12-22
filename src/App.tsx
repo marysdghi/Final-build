@@ -374,7 +374,7 @@ export default function App() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  // Keyboard shortcut: G toggles Emote & Dance Wheel during active play
+  // Keyboard shortcut: G toggles Emote & Dance Wheel during active play; Escape closes menu drawer/emotes before Settings
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (hud.stage !== 'playing' || modal) return;
@@ -383,13 +383,16 @@ export default function App() {
       if (e.code === 'KeyG' && !e.repeat) {
         e.preventDefault();
         setEmoteOpen((prev) => !prev);
-      } else if (e.code === 'Escape' && emoteOpen) {
-        setEmoteOpen(false);
+      } else if (e.code === 'Escape' && (menuOpen || emoteOpen)) {
+        e.preventDefault();
+        e.stopPropagation();
+        if (menuOpen) setMenuOpen(false);
+        else setEmoteOpen(false);
       }
     };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [hud.stage, modal, emoteOpen]);
+    window.addEventListener('keydown', onKey, true);
+    return () => window.removeEventListener('keydown', onKey, true);
+  }, [hud.stage, modal, emoteOpen, menuOpen]);
 
   // Track Hearth seating quest
   useEffect(() => {
@@ -917,6 +920,26 @@ export default function App() {
                 <HudLabelBtn label="Map" title="Village Map (M)" onClick={() => { setMenuOpen(false); openModal('map'); }}>
                   <MapIcon className="h-3.5 w-3.5" />
                 </HudLabelBtn>
+                <button
+                  type="button"
+                  data-testid="hud-postbox-btn"
+                  title={unreadMailCount > 0 ? `Post Office & 3 Postboxes (${unreadMailCount} unread)` : 'Post Office & 3 Victorian Postboxes'}
+                  aria-label="Open Post Office and Victorian Postboxes"
+                  onClick={(e) => { e.currentTarget.blur(); setMenuOpen(false); setEmoteOpen(false); openModal('mailbox'); }}
+                  className="relative flex h-9 items-center gap-1 rounded-md px-2.5 text-[11px] font-medium text-[#fbf2de] transition-colors hover:brightness-110"
+                  style={{
+                    background: unreadMailCount > 0 ? '#762536' : 'rgba(92, 24, 37, 0.88)',
+                    border: '1px solid rgba(212, 163, 89, 0.62)',
+                  }}
+                >
+                  <Mail className="h-3.5 w-3.5 text-[#f4dcaa]" />
+                  <span className="hidden xl:inline">Post</span>
+                  {unreadMailCount > 0 && (
+                    <span className="ml-0.5 flex h-4 min-w-[16px] items-center justify-center rounded-full bg-[#e8c47a] px-1 text-[9px] font-bold text-[#2b1016]">
+                      {unreadMailCount}
+                    </span>
+                  )}
+                </button>
                 <HudLabelBtn label="Emotes" title="Emotes & Dances (G)" active={emoteOpen} onClick={() => { setMenuOpen(false); setEmoteOpen((prev) => !prev); }}>
                   <Smile className="h-3.5 w-3.5" />
                 </HudLabelBtn>
@@ -1115,6 +1138,12 @@ export default function App() {
                     <>
                       <DrawerBtn icon={<Play className="h-4 w-4" />} label="Resume Game" accent="green" onClick={() => setMenuOpen(false)} />
                       <DrawerBtn icon={<MapIcon className="h-4 w-4" />} label="Village Map" onClick={() => { setMenuOpen(false); openModal('map'); }} />
+                      <DrawerBtn
+                        icon={<Mail className="h-4 w-4" />}
+                        label={unreadMailCount > 0 ? `Postbox & Mail (${unreadMailCount})` : 'Postbox & Mail'}
+                        accent={unreadMailCount > 0 ? 'crimson' : undefined}
+                        onClick={() => { setMenuOpen(false); openModal('mailbox'); }}
+                      />
                       <DrawerBtn icon={<Shirt className="h-4 w-4" />} label="Character" onClick={() => { setMenuOpen(false); openModal('wardrobe'); }} />
                       <DrawerBtn icon={<Backpack className="h-4 w-4" />} label="Inventory" onClick={() => { setMenuOpen(false); openModal('inventory'); }} />
                       <DrawerBtn icon={<BookOpen className="h-4 w-4" />} label="Quests" onClick={() => { setMenuOpen(false); openModal('journal'); }} />
@@ -1877,6 +1906,26 @@ export default function App() {
           session={mailboxSession}
           onSessionChange={setMailboxSession}
           onUnreadCountChange={setUnreadMailCount}
+          playerX={hud.playerX}
+          playerZ={hud.playerZ}
+          onLocatePostbox={(pb) => {
+            setWaypoint({
+              id: pb.id,
+              name: pb.label,
+              x: pb.x,
+              z: pb.z,
+              yaw: pb.yaw,
+              desc: 'Victorian Royal Pillar Postbox',
+              category: 'activity',
+              available: true,
+            });
+            openModal(null);
+            engineRef.current?.showToast(`Compass pinned to ${pb.label}`);
+          }}
+          onVisitPostbox={(pb) => {
+            engineRef.current?.teleportToLandmark(pb.visitX, pb.visitZ, pb.visitYaw, pb.label);
+            openModal(null);
+          }}
           onClaimGift={(item) => {
             setInventory((prev) => (prev.some((i) => i.id === item.id) ? prev : [item, ...prev]));
             engineRef.current?.showToast(`Claimed keepsake: ${item.name}!`);

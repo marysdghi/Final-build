@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { Check, Gift, Lock, Mail, MailOpen, RefreshCw, Send, Sparkles, X } from 'lucide-react';
+import { Check, Compass, Gift, Lock, Mail, MailOpen, MapPin, RefreshCw, Send, Sparkles, X } from 'lucide-react';
 import { InventoryItem } from '../game/types';
+import { POSTBOX_LOCATIONS, PostboxDef } from '../game/worldData';
 
 export interface MailboxSessionState {
   token: string;
@@ -74,6 +75,10 @@ interface MailboxModalProps {
   onUnreadCountChange?: (count: number) => void;
   onClaimGift: (item: InventoryItem) => void;
   onClose: () => void;
+  playerX?: number;
+  playerZ?: number;
+  onLocatePostbox?: (pb: PostboxDef) => void;
+  onVisitPostbox?: (pb: PostboxDef) => void;
 }
 
 const FALLBACK_GIFT_TYPES: GiftTypeOption[] = [
@@ -124,7 +129,12 @@ export const MailboxModal: React.FC<MailboxModalProps> = ({
   onUnreadCountChange,
   onClaimGift,
   onClose,
+  playerX,
+  playerZ,
+  onLocatePostbox,
+  onVisitPostbox,
 }) => {
+  const [postboxGuideOpen, setPostboxGuideOpen] = useState(false);
   const [tab, setTab] = useState<ModalTab>('inbox');
   const [handleInput, setHandleInput] = useState(
     (session?.handle || playerName || 'guest').toLowerCase().replace(/[^a-z0-9_-]/g, '').slice(0, 16) || 'guest'
@@ -984,6 +994,101 @@ export const MailboxModal: React.FC<MailboxModalProps> = ({
             </div>
           </>
         )}
+
+        {/* Compact Victorian Pillar Postbox Directory (public coordinates only; zero private mail data) */}
+        <div className="border-t border-[#c99d5a]/25 bg-[#1b0a0e] px-4 py-2.5 sm:px-5">
+          <div className="flex items-center justify-between gap-2">
+            <button
+              type="button"
+              data-testid="postbox-locations-toggle"
+              aria-expanded={postboxGuideOpen}
+              onClick={() => setPostboxGuideOpen((v) => !v)}
+              className="flex min-w-0 items-center gap-2 text-left text-[11px] font-medium text-[#e9d5b0] transition hover:text-[#fff3d6]"
+            >
+              <MapPin className="h-3.5 w-3.5 shrink-0 text-[#d4a359]" />
+              <span className="truncate">
+                3 Victorian Postboxes in Village
+                {(() => {
+                  if (typeof playerX !== 'number' || typeof playerZ !== 'number') return '';
+                  let nearest = POSTBOX_LOCATIONS[0];
+                  let best = Infinity;
+                  for (const pb of POSTBOX_LOCATIONS) {
+                    const d = Math.hypot(pb.x - playerX, pb.z - playerZ);
+                    if (d < best) { best = d; nearest = pb; }
+                  }
+                  return ` · Nearest: ${nearest.label.replace(' Postbox', '').replace(' Pillar Box', '')} (${Math.round(best)}m)`;
+                })()}
+              </span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setPostboxGuideOpen((v) => !v)}
+              className="shrink-0 rounded-full border border-[#c99d5a]/40 px-2.5 py-0.5 text-[10px] font-medium text-[#e5c98e] transition hover:border-[#d4a359] hover:bg-[#3a171e]"
+            >
+              {postboxGuideOpen ? 'Hide' : 'Find Boxes'}
+            </button>
+          </div>
+          {postboxGuideOpen && (
+            <div className="mt-2 grid gap-1.5 sm:grid-cols-3" data-testid="postbox-locations-list">
+              {(() => {
+                const withDist = POSTBOX_LOCATIONS.map((pb) => ({
+                  pb,
+                  dist:
+                    typeof playerX === 'number' && typeof playerZ === 'number'
+                      ? Math.round(Math.hypot(pb.x - playerX, pb.z - playerZ))
+                      : null,
+                }));
+                const minDist = withDist.reduce((m, item) => (item.dist !== null && item.dist < m ? item.dist : m), Infinity);
+                return withDist.map(({ pb, dist }) => {
+                  const isNearest = dist !== null && dist === minDist;
+                  return (
+                    <div
+                      key={pb.id}
+                      className="flex flex-col justify-between gap-1.5 rounded-xl border border-[#c99d5a]/30 bg-[#260e14]/90 p-2.5"
+                    >
+                      <div>
+                        <div className="flex items-center justify-between gap-1">
+                          <span className="truncate font-display text-[13px] font-semibold text-[#f7e8c4]">
+                            {pb.label}
+                          </span>
+                        </div>
+                        <div className="mt-0.5 flex items-center gap-1.5 text-[10px] text-[#d9c4a0]/75 tabular-nums">
+                          {dist !== null ? <span>{dist}m away</span> : <span>Royal pillar box</span>}
+                          {isNearest && (
+                            <span className="rounded bg-[#183b32] px-1.5 py-0.5 text-[9px] font-semibold uppercase tracking-wide text-[#cde7da] border border-[#5aa77d]/40">
+                              Nearest
+                            </span>
+                          )}
+                        </div>
+                      </div>
+                      <div className="flex items-center gap-1">
+                        {onLocatePostbox && (
+                          <button
+                            type="button"
+                            onClick={() => onLocatePostbox(pb)}
+                            className="flex flex-1 items-center justify-center gap-1 rounded-lg evermore-btn-secondary py-1 text-[10px] font-medium"
+                          >
+                            <Compass className="h-3 w-3" />
+                            <span>Guide</span>
+                          </button>
+                        )}
+                        {onVisitPostbox && (
+                          <button
+                            type="button"
+                            onClick={() => onVisitPostbox(pb)}
+                            className="flex flex-1 items-center justify-center gap-1 rounded-lg evermore-btn-primary py-1 text-[10px] font-medium"
+                          >
+                            <span>Visit</span>
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                  );
+                });
+              })()}
+            </div>
+          )}
+        </div>
       </div>
     </div>
   );

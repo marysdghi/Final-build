@@ -716,13 +716,16 @@ export interface PostboxDef {
   x: number;
   z: number;
   yaw: number;
+  visitX: number;
+  visitZ: number;
+  visitYaw: number;
 }
 
-// Iconic deep-red Victorian Royal Post cast-iron pillar boxes placed outside main walkways
+// Iconic deep-red Victorian Royal Post cast-iron pillar boxes placed outside buildings & main walkways
 export const POSTBOX_LOCATIONS: PostboxDef[] = [
-  { id: 'pb_post_office', label: 'Post Office Pillar Box', x: -11.55, z: -6.95, yaw: 0.35 },
-  { id: 'pb_cafe_corner', label: 'Sugarplum Corner Postbox', x: -7.95, z: 6.85, yaw: 0.95 },
-  { id: 'pb_station_square', label: 'Station Forecourt Postbox', x: 19.35, z: -12.85, yaw: -1.1 },
+  { id: 'pb_post_office', label: 'Post Office Pillar Box', x: -10.1, z: -6.35, yaw: 0.76, visitX: -8.9, visitZ: -5.1, visitYaw: 0.76 },
+  { id: 'pb_cafe_corner', label: 'Sugarplum Corner Postbox', x: -7.95, z: 6.85, yaw: 0.95, visitX: -6.45, visitZ: 5.85, visitYaw: 2.16 },
+  { id: 'pb_station_square', label: 'Station Forecourt Postbox', x: 14.95, z: -9.85, yaw: -1.14, visitX: 13.3, visitZ: -9.1, visitYaw: -1.14 },
 ];
 
 // Santa walking path around the Grand Christmas Square
@@ -1058,6 +1061,100 @@ export function getVillageTreePositions(): Array<[number, number, number]> {
 
   cachedVillageTrees = placed;
   return placed;
+}
+
+export interface OuterForestTree {
+  x: number;
+  z: number;
+  scale: number;
+  baseY: number;
+}
+
+let cachedOuterForest: OuterForestTree[] | null = null;
+
+/**
+ * Dense, layered, tall outer snow-globe Alpine spruce forest framing the mountain foothills
+ * and SW/SE rim strictly outside the railway viaduct parapet and inside the glass dome wall.
+ * Keeps the front-south showcase sightline to the Grand Memory Tree open.
+ */
+export function getOuterPerimeterForestPositions(): OuterForestTree[] {
+  if (cachedOuterForest) return cachedOuterForest;
+
+  const trackPts = sampleTrackLoop(24);
+  const distToTrack = (x: number, z: number) => {
+    let best = Infinity;
+    for (const p of trackPts) {
+      const d = Math.hypot(x - p.x, z - p.z);
+      if (d < best) best = d;
+    }
+    return best;
+  };
+  const innerTrees = getVillageTreePositions();
+
+  const outer: OuterForestTree[] = [];
+  const tryOuter = (tx: number, tz: number, s: number, baseY: number): boolean => {
+    const fr = PINE_FOLIAGE_RADIUS_FACTOR * s;
+    const r = Math.hypot(tx, tz);
+    // Keep front-south showcase sightline to Grand Tree open
+    if (tz > 18.0 && Math.abs(tx) < 10.5) return false;
+    // Stay strictly inside glass dome wall at both tree base and upper canopy
+    const topY = baseY + 5.6 * s;
+    if (r + fr * 0.55 > domeHorizontalRadiusAtY(baseY) - 0.5) return false;
+    if (r + fr * 0.3 > domeHorizontalRadiusAtY(topY) - 0.4) return false;
+    // Strictly clear railway viaduct parapet & train swept envelope
+    if (distToTrack(tx, tz) - fr * 0.85 < ALPINE_VIADUCT_HALF_WIDTH + 0.55) return false;
+    // Clear Frostbell Pond outer bank
+    const pondEx = (tx - POND_CENTER.x) / (POND_CENTER.rx + 1.4 + fr * 0.8);
+    const pondEz = (tz - POND_CENTER.z) / (POND_CENTER.rz + 1.4 + fr * 0.8);
+    if (pondEx * pondEx + pondEz * pondEz < 1.0) return false;
+    // Avoid stacking on inner village pines
+    for (const [px, pz] of innerTrees) {
+      if (Math.hypot(tx - px, tz - pz) < 2.25) return false;
+    }
+    // Natural overlapping Alpine forest silhouettes without stacked trunks
+    for (const t of outer) {
+      if (Math.hypot(tx - t.x, tz - t.z) < 2.15) return false;
+    }
+    outer.push({
+      x: Number(tx.toFixed(2)),
+      z: Number(tz.toFixed(2)),
+      scale: Number(s.toFixed(2)),
+      baseY: Number(baseY.toFixed(2)),
+    });
+    return true;
+  };
+
+  // Foreground foothill band along the West -> North -> East mountain arc
+  const count1 = 44;
+  for (let i = 0; i < count1; i++) {
+    const u = (i + 0.35) / count1;
+    const ang = ALPINE_MOUNTAIN_ARC_START + u * ALPINE_MOUNTAIN_ARC_SPAN;
+    const r = 35.15 + (i % 3) * 0.55 + Math.sin(i * 2.7) * 0.25;
+    const s = 0.72 + ((i * 7) % 5) * 0.11;
+    tryOuter(Math.cos(ang) * r, Math.sin(ang) * r, s, r > 35.75 ? -0.15 : -0.05);
+  }
+
+  // Secondary taller Alpine ridge band slightly higher behind the foreground pines
+  const count2 = 34;
+  for (let i = 0; i < count2; i++) {
+    const u = (i + 0.5) / count2;
+    const ang = ALPINE_MOUNTAIN_ARC_START + u * ALPINE_MOUNTAIN_ARC_SPAN;
+    const r = 36.25 + (i % 2) * 0.55;
+    const s = 0.88 + ((i * 5) % 4) * 0.12;
+    tryOuter(Math.cos(ang) * r, Math.sin(ang) * r, s, 0.18 + (i % 2) * 0.22);
+  }
+
+  // Flanking SW & SE snow-globe perimeter groves (south window remains wide open)
+  const flankAngles = [0.54, 0.62, 0.71, 0.80, 0.88, 0.96, 1.05, 1.14, 2.00, 2.09, 2.18, 2.27, 2.36, 2.45, 2.54, 2.63];
+  flankAngles.forEach((ang, i) => {
+    const r1 = 35.4 + (i % 3) * 0.7;
+    tryOuter(Math.cos(ang) * r1, Math.sin(ang) * r1, 0.76 + (i % 4) * 0.11, -0.05);
+    const r2 = 37.3 + (i % 2) * 0.65;
+    tryOuter(Math.cos(ang) * r2, Math.sin(ang) * r2, 0.9 + (i % 3) * 0.12, -0.05);
+  });
+
+  cachedOuterForest = outer;
+  return outer;
 }
 
 export interface LowGreeneryItem {

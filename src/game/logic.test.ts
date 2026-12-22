@@ -37,6 +37,7 @@ import {
   EVERMORE_LOCATIONS,
   EYE_HEIGHT_SEATED,
   EYE_HEIGHT_STANDING,
+  getOuterPerimeterForestPositions,
   getTrainSchedule,
   getVillageLowGreeneryPositions,
   getVillageTreePositions,
@@ -1122,6 +1123,58 @@ test('Level Design Polish: clear cobblestone lanes & lanterns, balanced quadrant
     for (const lane of COBBLESTONE_LANES) {
       assert.ok(distToRect(g.x, g.z, lane) >= 0.65, `Low greenery (${g.x}, ${g.z}) intrudes on cobblestone lane`);
     }
+  }
+});
+
+test('Final World Design Lock: restored Clock Tower, dense outer forest, postbox entry point & zero-drift postbox visits', async () => {
+  const fs = await import('node:fs');
+  // 1. Restored Clock Tower keeps refined classic shaft, 4 corner Gothic pinnacles, flush dials & octagonal spire
+  const vbSrc = fs.readFileSync(new URL('./builders/villageBuilder.ts', import.meta.url), 'utf8');
+  assert.ok(vbSrc.includes('Restored Classic Gothic-Victorian Evermore Clock Tower'), 'Clock Tower must use restored classic upper section');
+  assert.ok(vbSrc.includes('ConeGeometry(0.45, 2.2, 4)') && vbSrc.includes('ConeGeometry(bw * 0.72, spireH, 8)'), 'Clock Tower must restore 4 corner Gothic pinnacles and octagonal spire');
+  assert.ok(!vbSrc.includes('const belfryBell =') && !vbSrc.includes('pedGableShape'), 'Clock Tower must not retain bulky drum belfry or oversized gable pediments');
+
+  // 2. Dense layered outer snow-globe Alpine spruce forest clears railway, pond & glass dome
+  const inner = getVillageTreePositions();
+  const outer = getOuterPerimeterForestPositions();
+  assert.ok(outer.length >= 45, `Expected dense outer Alpine spruce forest (>=45), got ${outer.length}`);
+  assert.ok(inner.length + outer.length >= 88, `Expected rich combined village+outer forest (>=88), got ${inner.length + outer.length}`);
+  const trackPts = Array.from({ length: 360 }, (_, i) => getTrainSplinePosition(TRAIN_WAYPOINTS, i / 360).pos);
+  for (let i = 0; i < outer.length; i++) {
+    const t = outer[i];
+    const fr = PINE_FOLIAGE_RADIUS_FACTOR * t.scale;
+    const dTrack = Math.min(...trackPts.map((p) => Math.hypot(t.x - p.x, t.z - p.z)));
+    assert.ok(dTrack - fr * 0.85 >= ALPINE_VIADUCT_HALF_WIDTH + 0.5, `Outer pine #${i} (${t.x}, ${t.z}) intrudes near railway`);
+    assert.ok(Math.hypot(t.x, t.z) + fr * 0.3 <= domeHorizontalRadiusAtY(t.baseY + 5.6 * t.scale) - 0.3, `Outer pine #${i} exceeds glass dome wall`);
+  }
+
+  // 3. Compact Victorian Postbox entry point, CSS class parity, and Radio copy accuracy
+  const appSrc = fs.readFileSync(new URL('../App.tsx', import.meta.url), 'utf8');
+  const mailSrc = fs.readFileSync(new URL('../components/MailboxModal.tsx', import.meta.url), 'utf8');
+  const cssSrc = fs.readFileSync(new URL('../index.css', import.meta.url), 'utf8');
+  const modalSrc = fs.readFileSync(new URL('../components/GameModals.tsx', import.meta.url), 'utf8');
+  assert.ok(appSrc.includes('data-testid="hud-postbox-btn"') && appSrc.includes('Postbox & Mail'), 'Compact Victorian postbox entry must exist in desktop HUD and Main Menu');
+  assert.ok(mailSrc.includes('data-testid="postbox-locations-toggle"') && mailSrc.includes('POSTBOX_LOCATIONS'), 'MailboxModal must show the 3 physical Victorian postbox locations');
+  assert.ok(cssSrc.includes('.evermore-panel') && cssSrc.includes('.evermore-btn-primary') && cssSrc.includes('.evermore-btn-secondary'), 'MailboxModal CSS classes must be defined in index.css');
+  assert.ok(modalSrc.includes('six procedural winter soundscapes'), 'Radio modal subtitle must accurately reflect six soundscapes');
+
+  // 4. All 3 postboxes stand cleanly outside every building & their Visit coordinates are zero-drift
+  const cols = buildWorldColliders();
+  for (const pb of POSTBOX_LOCATIONS) {
+    for (const b of BUILDINGS) {
+      const dx = pb.x - b.centerX;
+      const dz = pb.z - b.centerZ;
+      const ry = b.rotationY ?? 0;
+      const lx = dx * Math.cos(ry) - dz * Math.sin(ry);
+      const lz = dx * Math.sin(ry) + dz * Math.cos(ry);
+      const ox = Math.abs(lx) - b.width / 2;
+      const oz = Math.abs(lz) - b.depth / 2;
+      const gap = ox > 0 || oz > 0 ? Math.hypot(Math.max(ox, 0), Math.max(oz, 0)) : Math.max(ox, oz);
+      assert.ok(gap >= 0.45, `Postbox ${pb.id} intersects/crowds building ${b.id} (${gap.toFixed(2)}m)`);
+    }
+    const safe = resolveSafeArrival(pb.visitX, pb.visitZ, pb.visitYaw, cols);
+    const drift = Math.hypot(safe.x - pb.visitX, safe.z - pb.visitZ);
+    assert.ok(drift < 0.05, `Postbox ${pb.id} visit coord drifted by ${drift.toFixed(2)}m`);
   }
 });
 

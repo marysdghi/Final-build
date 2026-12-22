@@ -64,6 +64,53 @@
     inset 0 1px 0 rgba(241, 232, 217, 0.08);
 }
 
+.evermore-panel {
+  background: linear-gradient(165deg, rgba(36, 14, 20, 0.97) 0%, rgba(22, 9, 13, 0.98) 100%);
+  color: #f7e8c4;
+  border: 1px solid rgba(212, 163, 89, 0.45);
+  box-shadow:
+    0 24px 60px rgba(6, 2, 4, 0.72),
+    inset 0 1px 0 rgba(247, 232, 196, 0.14);
+}
+
+.evermore-btn-primary {
+  background: linear-gradient(180deg, #8d2235 0%, #631523 100%);
+  color: #fbf2de;
+  border: 1px solid rgba(226, 188, 118, 0.78);
+  box-shadow:
+    0 6px 18px rgba(8, 2, 4, 0.48),
+    inset 0 1px 0 rgba(255, 242, 214, 0.28);
+  transition: transform 150ms ease, filter 150ms ease, border-color 150ms ease;
+}
+
+.evermore-btn-primary:hover:not(:disabled) {
+  filter: brightness(1.1);
+  border-color: #f3d796;
+}
+
+.evermore-btn-primary:focus-visible {
+  outline: 2px solid #eed091;
+  outline-offset: 2px;
+}
+
+.evermore-btn-secondary {
+  background: rgba(58, 23, 30, 0.85);
+  color: #f3e0b8;
+  border: 1px solid rgba(201, 157, 90, 0.48);
+  transition: background 150ms ease, border-color 150ms ease, color 150ms ease;
+}
+
+.evermore-btn-secondary:hover:not(:disabled) {
+  background: rgba(84, 32, 42, 0.95);
+  border-color: rgba(236, 200, 130, 0.8);
+  color: #fff6e0;
+}
+
+.evermore-btn-secondary:focus-visible {
+  outline: 2px solid #eed091;
+  outline-offset: 2px;
+}
+
 .evermore-btn-burgundy {
   background: linear-gradient(180deg, #872336 0%, #5c1322 52%, #470d19 100%);
   color: #fbf3e3;

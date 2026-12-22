@@ -1885,7 +1885,7 @@ export const GameModals: React.FC<GameModalsProps> = ({
             <h2 className="flex items-center gap-2 font-display text-3xl font-semibold text-[#391c22]">
               <Radio className="h-6 w-6 text-[#681d2a]" /> The Holly Gramophone
             </h2>
-            <p className="mt-1 text-sm text-[#664b3d]">Tune between four procedural winter soundscapes crafted for Evermore.</p>
+            <p className="mt-1 text-sm text-[#664b3d]">Tune between six procedural winter soundscapes crafted for Evermore.</p>
             <div className="evermore-ornament-rule my-4" />
             <div className="grid gap-2.5 sm:grid-cols-2">
               {RADIO_CHANNELS.map((ch) => {
