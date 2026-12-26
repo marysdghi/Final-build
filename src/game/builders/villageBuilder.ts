@@ -36,6 +36,7 @@ import {
 } from './interiorDressing';
 import { buildNewDestinations } from './newDestinations';
 import { buildCinemaAuditorium, CinemaAuditoriumHandles } from './cinemaAuditorium';
+import { buildGiftAtelierInterior, GiftAtelierHandles } from './giftAtelierInterior';
 import { GiftSize, SnowmanState } from '../types';
 
 export interface TrainSeatAnchor {
@@ -76,6 +77,7 @@ export interface VillageSceneHandles {
   updateStationBoard: (rows: Array<{ name: string; etaText: string; isCurrent: boolean }>, statusLine: string) => void;
   updateSleighGait: (time: number, moving: boolean) => void;
   cinema: CinemaAuditoriumHandles;
+  giftAtelier: GiftAtelierHandles;
   collectibleMeshes: Map<string, THREE.Group>;
   smokePuffs: THREE.Sprite[];
   chimneyPositions: THREE.Vector3[];
@@ -2646,6 +2648,8 @@ export function buildVillageScene(textures: TextureBundle): VillageSceneHandles 
 
   // Mount isolated real 3D Cinema Auditorium (centered at x=120, y=0, z=0)
   const cinema = buildCinemaAuditorium(mats);
+  // Mount connected twin-wing Gift Atelier & Post Office Wing (centered at x=-120, y=0, z=0)
+  const giftAtelier = buildGiftAtelierInterior();
 
   return {
     root,
@@ -2677,6 +2681,7 @@ export function buildVillageScene(textures: TextureBundle): VillageSceneHandles 
     updateStationBoard: stationPlatform.updateBoard,
     updateSleighGait,
     cinema,
+    giftAtelier,
     collectibleMeshes,
     smokePuffs,
     chimneyPositions,
@@ -3624,6 +3629,26 @@ function buildBuildingMesh(
         g.add(letter);
       }
       g.add(desk, cubbies);
+      // Connecting brass-framed archway leading to the Gift Atelier & Post Office Wing
+      const atelierArch = new THREE.Group();
+      atelierArch.position.set(-1.3, 0, -2.86);
+      const aFrame = new THREE.Mesh(
+        new THREE.BoxGeometry(1.56, 2.55, 0.16),
+        new THREE.MeshStandardMaterial({ color: '#d4a359', roughness: 0.3, metalness: 0.8 })
+      );
+      aFrame.position.y = 1.275;
+      const aDoor = new THREE.Mesh(
+        new THREE.BoxGeometry(1.3, 2.38, 0.2),
+        new THREE.MeshStandardMaterial({ color: '#6b1927', roughness: 0.72 })
+      );
+      aDoor.position.y = 1.19;
+      const aKnob = new THREE.Mesh(
+        new THREE.SphereGeometry(0.06, 8, 8),
+        new THREE.MeshStandardMaterial({ color: '#f3d494', roughness: 0.25, metalness: 0.85 })
+      );
+      aKnob.position.set(0.46, 1.08, 0.14);
+      atelierArch.add(aFrame, aDoor, aKnob);
+      g.add(atelierArch);
       dressPostOfficeInterior(g, b.width, b.depth, h, textures, mats);
     }
 

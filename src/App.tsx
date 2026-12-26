@@ -75,6 +75,7 @@ import { loadCameraSettings, saveCameraSettings } from './game/cameraLogic';
 import { EmoteWheel } from './components/EmoteWheel';
 import { GameModals } from './components/GameModals';
 import { MailboxModal, MailboxSessionState } from './components/MailboxModal';
+import { PersonalizedGiftsModal, PersonalizedGiftTab } from './components/PersonalizedGiftsModal';
 import { MobileControls } from './components/MobileControls';
 import { CINEMA_FILMS } from './game/builders/cinemaAuditorium';
 
@@ -178,6 +179,7 @@ export default function App() {
   const [openingGift, setOpeningGift] = useState<{ item: InventoryItem; step: 'ribbon' | 'paper' | 'lid' | 'reveal' } | null>(null);
   const [hud, setHud] = useState<HudSnapshot>(() => ({ ...INITIAL_HUD, cameraMode: loadCameraSettings().preferredMode }));
   const [modal, setModal] = useState<ActiveModal>(null);
+  const [giftModalTab, setGiftModalTab] = useState<PersonalizedGiftTab>('received');
   const [inventory, setInventory] = useState<InventoryItem[]>([]);
   const [wishes, setWishes] = useState<WishEntry[]>([]);
   const [quests, setQuests] = useState<QuestState[]>(INITIAL_QUESTS);
@@ -284,6 +286,10 @@ export default function App() {
           else if (item.kind === 'hearth_room') openModal('hearthRoom');
           else if (item.kind === 'cinema') openModal('cinema');
           else if (item.kind === 'wish_wall') openModal('wishWall');
+          else if (item.kind === 'atelier_table') { setGiftModalTab('atelier'); openModal('giftAtelier'); }
+          else if (item.kind === 'atelier_counter') { setGiftModalTab('redeem'); openModal('giftAtelier'); }
+          else if (item.kind === 'atelier_pickup') { setGiftModalTab('received'); openModal('giftAtelier'); }
+          else if (item.kind === 'atelier_desk') { setGiftModalTab('desk'); openModal('giftAtelier'); }
         },
         onCollect: (collectibleId: string) => {
           const def = COLLECTIBLES.find((c) => c.id === collectibleId);
@@ -1162,6 +1168,34 @@ export default function App() {
                               else engineRef.current?.enterCinema();
                             }}
                           />
+                          <DrawerBtn
+                            icon={<Gift className="h-4 w-4" />}
+                            label="Gift Atelier & Gifts"
+                            onClick={() => {
+                              setMenuOpen(false);
+                              setGiftModalTab('atelier');
+                              openModal('giftAtelier');
+                            }}
+                          />
+                          <DrawerBtn
+                            icon={<Sparkles className="h-4 w-4" />}
+                            label="Redeem a Gift Code"
+                            onClick={() => {
+                              setMenuOpen(false);
+                              setGiftModalTab('redeem');
+                              openModal('giftAtelier');
+                            }}
+                          />
+                          <DrawerBtn
+                            icon={<DoorOpen className="h-4 w-4" />}
+                            label={hud.insideGiftAtelier ? 'Leave 3D Gift Atelier' : 'Enter 3D Gift Atelier'}
+                            active={Boolean(hud.insideGiftAtelier)}
+                            onClick={() => {
+                              setMenuOpen(false);
+                              if (hud.insideGiftAtelier) engineRef.current?.leaveGiftAtelier();
+                              else engineRef.current?.enterGiftAtelier();
+                            }}
+                          />
                         </div>
                       </div>
                     </>
@@ -1930,8 +1964,61 @@ export default function App() {
             setInventory((prev) => (prev.some((i) => i.id === item.id) ? prev : [item, ...prev]));
             engineRef.current?.showToast(`Claimed keepsake: ${item.name}!`);
           }}
+          onOpenPersonalizedGifts={(tab) => {
+            setGiftModalTab(tab);
+            openModal('giftAtelier');
+          }}
+          onEnterAtelier={() => {
+            openModal(null);
+            engineRef.current?.enterGiftAtelier();
+          }}
           onClose={() => openModal(null)}
         />
+      )}
+      {modal === 'giftAtelier' && (
+        <PersonalizedGiftsModal
+          initialTab={giftModalTab}
+          playerName={appearance.name}
+          session={mailboxSession}
+          onSessionChange={setMailboxSession}
+          onUnreadCountChange={setUnreadMailCount}
+          insideGiftAtelier={hud.insideGiftAtelier}
+          onEnterAtelier={() => engineRef.current?.enterGiftAtelier()}
+          onClose={() => openModal(null)}
+        />
+      )}
+      {hud.stage === 'playing' && hud.insideGiftAtelier && !modal && (
+        <div className="pointer-events-auto fixed top-14 sm:top-16 left-1/2 z-30 flex -translate-x-1/2 items-center gap-2 rounded-xl border border-[#d4a359]/60 bg-[#260e15]/90 px-3 py-2 text-xs text-[#f7ecd5] shadow-xl backdrop-blur-sm">
+          <span className="hidden sm:inline font-display text-sm text-[#f3d494]">Gift Atelier &amp; Post Office</span>
+          <button
+            type="button"
+            onClick={(e) => { e.currentTarget.blur(); setGiftModalTab('atelier'); openModal('giftAtelier'); }}
+            className="rounded border border-[#d4a359]/50 bg-[#4b1722] px-2.5 py-1 font-semibold hover:bg-[#611e2d]"
+          >
+            Wrap Gift
+          </button>
+          <button
+            type="button"
+            onClick={(e) => { e.currentTarget.blur(); setGiftModalTab('redeem'); openModal('giftAtelier'); }}
+            className="rounded border border-[#d4a359]/50 bg-[#4b1722] px-2.5 py-1 font-semibold hover:bg-[#611e2d]"
+          >
+            Redeem
+          </button>
+          <button
+            type="button"
+            onClick={(e) => { e.currentTarget.blur(); setGiftModalTab('received'); openModal('giftAtelier'); }}
+            className="rounded border border-[#d4a359]/50 bg-[#4b1722] px-2.5 py-1 font-semibold hover:bg-[#611e2d]"
+          >
+            Parcels
+          </button>
+          <button
+            type="button"
+            onClick={(e) => { e.currentTarget.blur(); engineRef.current?.leaveGiftAtelier(); }}
+            className="rounded border border-[#3d7c64]/65 bg-[#183b32] px-2.5 py-1 font-semibold hover:bg-[#225044]"
+          >
+            Exit
+          </button>
+        </div>
       )}
     </div>
   );

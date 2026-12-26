@@ -131,6 +131,7 @@ export class EvermoreEngine {
   private consumeLabel: string | null = null;
   private isOnTrain = false;
   private insideCinema = false;
+  private insideGiftAtelier = false;
   private modalOpen = false;
   private snowflakesCurrency = 18;
   private toastMessage: string | null = null;
@@ -404,8 +405,9 @@ export class EvermoreEngine {
 
     this.village = buildVillageScene(this.textures);
     this.globeShakePivot.add(this.village.root);
-    // Keep the isolated 3D Cinema Auditorium stationary outside globeShakePivot
+    // Keep the isolated 3D Cinema Auditorium & Gift Atelier stationary outside globeShakePivot
     this.scene.add(this.village.cinema.root);
+    this.scene.add(this.village.giftAtelier.root);
 
     this.globe = createSnowGlobeAssembly(this.textures, this.isSoftwareGl);
     this.globeShakePivot.add(this.globe.root);
@@ -589,7 +591,7 @@ export class EvermoreEngine {
       this.triggerPrimaryInteract();
       return;
     }
-    if (e.code === 'KeyF' && !e.repeat && !this.modalOpen && !this.isOnTrain && !this.insideCinema) {
+    if (e.code === 'KeyF' && !e.repeat && !this.modalOpen && !this.isOnTrain && !this.insideCinema && !this.insideGiftAtelier) {
       if (this.snowballCount > 0) this.throwSnowball();
       else this.scoopSnowball();
       return;
@@ -874,7 +876,9 @@ export class EvermoreEngine {
     this.stage = 'globe';
     this.isOnTrain = false;
     this.insideCinema = false;
+    this.insideGiftAtelier = false;
     this.village.cinema.setActive(false);
+    this.village.giftAtelier.setActive(false);
     this.audio.setCinemaActive(false);
     this.player.isSeated = false;
     this.globe.setExteriorOpacity(1);
@@ -1674,11 +1678,60 @@ export class EvermoreEngine {
     this.emitHud();
   }
 
+  public enterGiftAtelier() {
+    this.audio.unlock();
+    this.isOnTrain = false;
+    this.insideCinema = false;
+    this.village.cinema.setActive(false);
+    this.audio.setCinemaActive(false);
+    this.player.isSeated = false;
+    this.player.activeSeatId = null;
+    this.insideGiftAtelier = true;
+    this.village.giftAtelier.setActive(true);
+    this.player.x = -122.6;
+    this.player.y = 0;
+    this.player.z = 1.8;
+    this.player.vx = 0;
+    this.player.vz = 0;
+    this.player.yaw = 0.45;
+    this.rig.yaw = 0.45;
+    this.rig.pitch = -0.02;
+    this.snowPoints.visible = false;
+    this.audio.playDoorToggle(true);
+    this.showToast('Welcome to the Gift Atelier & Post Office Wing');
+    this.syncBodyState();
+    this.emitHud();
+  }
+
+  public leaveGiftAtelier() {
+    this.insideGiftAtelier = false;
+    this.village.giftAtelier.setActive(false);
+    this.player.isSeated = false;
+    this.player.activeSeatId = null;
+    this.audio.playDoorToggle(true);
+    const safe = resolveSafeArrival(-14.2, -9.8, 0, this.colliders);
+    this.player.x = safe.x;
+    this.player.y = 0;
+    this.player.z = safe.z;
+    this.player.vx = 0;
+    this.player.vz = 0;
+    this.player.yaw = safe.yaw;
+    this.rig.yaw = safe.yaw;
+    this.rig.pitch = -0.06;
+    this.showToast('Returned to Secret Post Office');
+    this.syncBodyState();
+    this.emitHud();
+  }
+
   public teleportToLandmark(x: number, z: number, yaw = 0, label?: string) {
     if (this.insideCinema) {
       this.insideCinema = false;
       this.village.cinema.setActive(false);
       this.audio.setCinemaActive(false);
+    }
+    if (this.insideGiftAtelier) {
+      this.insideGiftAtelier = false;
+      this.village.giftAtelier.setActive(false);
     }
     this.isOnTrain = false;
     this.player.isSeated = false;
@@ -1897,6 +1950,11 @@ export class EvermoreEngine {
       this.callbacks.onOpenModal('mailbox');
       return;
     }
+    if (target.kind === 'atelier_door') {
+      if (this.insideGiftAtelier) this.leaveGiftAtelier();
+      else this.enterGiftAtelier();
+      return;
+    }
     if (target.kind === 'pet') {
       const petId = (target.npcId || 'barnaby') as 'barnaby' | 'mittens' | 'tilly' | 'snowdrop';
       const dx = target.x - this.player.x;
@@ -2103,7 +2161,13 @@ export class EvermoreEngine {
     this.callbacks.onHudUpdate({
       stage: this.stage,
       cameraMode: this.rig.mode,
-      zoneName: this.insideCinema ? 'Cinema Auditorium' : this.isOnTrain ? 'Alpine Express Carriage' : this.prevZone,
+      zoneName: this.insideCinema
+        ? 'Cinema Auditorium'
+        : this.insideGiftAtelier
+        ? 'Gift Atelier & Post Office'
+        : this.isOnTrain
+        ? 'Alpine Express Carriage'
+        : this.prevZone,
       isSeated: this.player.isSeated,
       isOnTrain: this.isOnTrain,
       isOnIce: this.player.isOnIce,
@@ -2111,6 +2175,7 @@ export class EvermoreEngine {
       isDrinking: this.isDrinking,
       consumeLabel: this.consumeLabel,
       insideCinema: this.insideCinema,
+      insideGiftAtelier: this.insideGiftAtelier,
       cinemaPlaying: cinemaState.playing,
       cinemaFilmTitle: cinemaState.filmTitle,
       cinemaFilmIndex: cinemaState.filmIndex,
@@ -2141,7 +2206,7 @@ export class EvermoreEngine {
       activeTrainSeatIndex: this.activeTrainSeatIndex,
       activeTrainSeatCount: this.village.carriageSeatAnchors.length,
       activeTrainSeatLabel: this.village.carriageSeatAnchors[this.activeTrainSeatIndex]?.label,
-      snowballReady: !this.isOnTrain && !this.insideCinema,
+      snowballReady: !this.isOnTrain && !this.insideCinema && !this.insideGiftAtelier,
       snowballCount: this.snowballCount,
       trainNextStationName: sched.station.name,
       speechBubble: projectedBubble,
@@ -2726,6 +2791,7 @@ export class EvermoreEngine {
       this.santaPhase === 'flying' || this.santaPhase === 'descending' || this.santaPhase === 'taking_off'
     );
     this.village.cinema.update(dt, this.elapsed);
+    this.village.giftAtelier.update(this.elapsed);
     this.globe.animateParlor(this.elapsed);
     this.stepSnow(dt);
     this.stepSnowballs(dt);
@@ -2910,7 +2976,7 @@ export class EvermoreEngine {
 
         // Hide outdoor snow particles when comfortably inside a roofed interior or 3D Cinema!
         if (this.weather !== 'clear') {
-          this.snowPoints.visible = !insideId && !this.insideCinema;
+          this.snowPoints.visible = !insideId && !this.insideCinema && !this.insideGiftAtelier;
         }
 
         const camFrame = computeDualCameraFrame(
@@ -2925,7 +2991,7 @@ export class EvermoreEngine {
           dt,
           _outPos,
           _outLook,
-          Boolean(insideId || this.insideCinema)
+          Boolean(insideId || this.insideCinema || this.insideGiftAtelier)
         );
 
         this.camera.position.set(camFrame.position.x, camFrame.position.y, camFrame.position.z);
@@ -3049,6 +3115,7 @@ export class EvermoreEngine {
     this.snowBurstGeo.dispose();
     this.ws?.close();
     this.village.cinema.dispose();
+    this.village.giftAtelier.dispose();
     this.audio.dispose();
     this.textures.dispose();
     this.renderer.dispose();

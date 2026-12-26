@@ -89,6 +89,7 @@ export function resolveHorizontalCollisions(
   let rz = z;
   const playerTop = y + 1.65;
   const insideCinemaPocket = x >= 100 && x <= 140 && z >= -20 && z <= 20;
+  const insideGiftAtelierPocket = x >= -132 && x <= -108 && z >= -10 && z <= 10;
 
   for (let pass = 0; pass < 3; pass++) {
     for (const box of colliders) {
@@ -172,6 +173,9 @@ export function resolveHorizontalCollisions(
   if (insideCinemaPocket) {
     rx = Math.max(113.5, Math.min(126.5, rx));
     rz = Math.max(-9.5, Math.min(9.5, rz));
+  } else if (insideGiftAtelierPocket) {
+    rx = Math.max(-127.6, Math.min(-112.4, rx));
+    rz = Math.max(-4.6, Math.min(4.6, rz));
   } else {
     const r = Math.hypot(rx, rz);
     if (r > worldRadius) {

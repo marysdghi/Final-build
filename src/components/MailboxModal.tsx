@@ -79,6 +79,8 @@ interface MailboxModalProps {
   playerZ?: number;
   onLocatePostbox?: (pb: PostboxDef) => void;
   onVisitPostbox?: (pb: PostboxDef) => void;
+  onOpenPersonalizedGifts?: (tab: 'atelier' | 'redeem' | 'received' | 'collection' | 'desk') => void;
+  onEnterAtelier?: () => void;
 }
 
 const FALLBACK_GIFT_TYPES: GiftTypeOption[] = [
@@ -133,6 +135,8 @@ export const MailboxModal: React.FC<MailboxModalProps> = ({
   playerZ,
   onLocatePostbox,
   onVisitPostbox,
+  onOpenPersonalizedGifts,
+  onEnterAtelier,
 }) => {
   const [postboxGuideOpen, setPostboxGuideOpen] = useState(false);
   const [tab, setTab] = useState<ModalTab>('inbox');
@@ -456,6 +460,44 @@ export const MailboxModal: React.FC<MailboxModalProps> = ({
             </button>
           </div>
         </div>
+        {(onOpenPersonalizedGifts || onEnterAtelier) && (
+          <div className="flex flex-wrap items-center gap-1.5 border-b border-[#c99d5a]/25 bg-[#260d13] px-4 py-2 text-[11px]">
+            {onOpenPersonalizedGifts && (
+              <>
+                <button
+                  type="button"
+                  onClick={() => onOpenPersonalizedGifts('atelier')}
+                  className="rounded-md border border-[#d4a359]/55 bg-[#461622] px-2.5 py-1 font-medium text-[#f7e8c4] hover:bg-[#5c1e2e]"
+                >
+                  Gift Atelier
+                </button>
+                <button
+                  type="button"
+                  onClick={() => onOpenPersonalizedGifts('redeem')}
+                  className="rounded-md border border-[#d4a359]/55 bg-[#461622] px-2.5 py-1 font-medium text-[#f7e8c4] hover:bg-[#5c1e2e]"
+                >
+                  Redeem Gift Code
+                </button>
+                <button
+                  type="button"
+                  onClick={() => onOpenPersonalizedGifts('collection')}
+                  className="rounded-md border border-[#c99d5a]/40 bg-transparent px-2.5 py-1 font-medium text-[#e6cfab] hover:bg-[#3e131e]"
+                >
+                  Gift Collection
+                </button>
+              </>
+            )}
+            {onEnterAtelier && (
+              <button
+                type="button"
+                onClick={onEnterAtelier}
+                className="ml-auto rounded-md border border-[#3d7c64]/65 bg-[#193d30] px-2.5 py-1 font-medium text-[#dff5ea] hover:bg-[#235442]"
+              >
+                Enter 3D Atelier Wing
+              </button>
+            )}
+          </div>
+        )}
 
         {!session ? (
           <form onSubmit={handleUnlock} className="p-5 sm:p-6 space-y-4">

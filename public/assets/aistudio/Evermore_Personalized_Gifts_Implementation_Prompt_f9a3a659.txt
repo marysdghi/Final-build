@@ -1,0 +1,538 @@
+EVERMORE — PERSONALIZED GIFTS & NEW YEAR SURPRISES
+FULL IMPLEMENTATION PROMPT FOR GOOGLE AI STUDIO
+
+PROJECT CONTEXT
+You are working inside the existing Christmas Evermore project. This is an established interactive Christmas-world project, not a blank starter template. Your job is to implement the Personalized Gifts experience inside the current project while preserving all working features and the established visual identity.
+
+The currently reported technology stack is:
+- React 19
+- TypeScript
+- Vite 8
+- Three.js 0.187.0
+- Express
+- WebSocket (ws)
+
+First inspect the actual repository and package files. Verify the stack and follow the versions and architecture that are actually present. The list above is context, not permission to upgrade, replace, or migrate anything. Do not rewrite the game in Phaser, Unity, another engine, or a new framework. Do not introduce a second application architecture.
+
+THE MOST IMPORTANT PRODUCT PRINCIPLE — DO NOT LOSE THIS
+Evermore is not primarily a generic multiplayer gifting economy, marketplace, shop, or player-to-player trading game.
+
+The central purpose of this feature is personal:
+1. The creator (the project owner / authorized creator account) prepares a beautiful, highly personalized digital gift and New Year greeting for a specific friend.
+2. Evermore creates a unique personal redemption code for that exact gift.
+3. The creator sends that code to the friend OUTSIDE the game, using Telegram, WhatsApp, a text message, email, or any other channel they choose.
+4. The friend opens Evermore, enters the code in the game, and discovers their own gift.
+5. The friend physically interacts with the parcel in the Evermore world, opens it, reads the personal message, sees the gift, and keeps it in their collection / inventory.
+6. The recipient can send a personal Thank You Letter back to the creator.
+
+This outside-the-game code handoff followed by an in-game gift reveal is the heart of the feature. Every design and implementation decision must support this flow. Keep it prominent in the UX, data model, and acceptance tests. Do not dilute it into a generic gifting system where players buy, trade, or freely exchange items.
+
+The creator should be able to prepare gifts even for friends who do not yet have an Evermore account. An existing account can be targeted directly; a new friend can receive an unclaimed invitation-style code and bind it to their account on first successful redemption.
+
+OVERALL CREATIVE DIRECTION
+Build a complete, polished, cozy, luxurious, cute, magical Christmas / New Year experience. The atmosphere should feel like a premium illustrated European Alpine / Victorian Christmas world: warm honey-gold light, dark and honeyed wood, ivory, burgundy, forest green, antique brass, snow-covered windows, handwritten stationery, velvet ribbons, wax seals, tiny decorative details, and charming 3D objects.
+
+It must feel like a real place inside Evermore, not a generic web dashboard pasted over a game. The interface should be clean and elegant, not crowded. Use restrained, readable UI and let the 3D world and tactile animations do the storytelling. Keep the project's established art direction; do not introduce a new unrelated art style, stock-image catalog, generic flat-vector look, or overly glossy AI-looking visuals.
+
+Preserve the currently successful Santa's Flying Sleigh and adjustable snowfall. Do not regress or redesign them as part of this task. Preserve all other working scenes, controls, movement, camera behavior, railway/train behavior, interiors, and world interactions. Do not put town-map imagery behind interiors. Do not create collision or navigation regressions. Use the existing world conventions for player movement, click-to-move, camera, interaction prompts, collisions, and scene transitions.
+
+SCOPE AND PRIORITIES
+Implement the entire core creator-to-friend gift cycle as one coherent, usable feature. This includes:
+- A dedicated Gift Atelier connected to the Evermore Post Office.
+- A curated gift catalog plus meaningful customization / composition options.
+- A tactile, step-by-step wrapping and personalization experience.
+- A custom New Year greeting and personal message / letter.
+- Recipient selection for existing accounts and new friends.
+- A physical in-world post office handoff.
+- Secure, unique, single-use gift redemption codes.
+- A copyable / downloadable invite card so the creator can share the code outside the game.
+- A recipient-side redeem flow and in-world parcel arrival.
+- A cinematic, interactive unboxing experience.
+- A persistent received Gift Collection / inventory.
+- A persistent Gift History & Tracking view for the creator and recipient.
+- Thank You Letters from recipients to the creator.
+
+Also retain the previously discussed optional delivery presentation choices: Postman Delivery, Christmas Express, and Santa's Special Delivery. These should be presentation / delivery-route choices with distinct visual treatment when feasible, not an excuse to build a complex logistics simulation.
+
+Explicitly OUT OF SCOPE for this implementation unless already present and genuinely required by the existing project:
+- A public gift marketplace or store checkout.
+- Real-money payments, microtransactions, coins, gems, or a gifting economy.
+- Player-to-player trading, item resale, auctions, or a public gifting feed.
+- Secret Santa matching / random exchange.
+- Public wishlists or social recommendation feeds.
+- Scheduled / delayed delivery calendars.
+- An unnecessary multiplayer or chat system.
+- A new database platform, Docker environment, or major infrastructure migration.
+- A new game engine or frontend framework.
+
+The approved social features are specifically Gift Collection, Gift History & Tracking, and Thank You Letters. Do not silently expand the feature into every possible social mechanic.
+
+PHASE 0 — AUDIT THE REAL PROJECT BEFORE CHANGING IT
+Before editing, inspect the real repository and report briefly (in your working notes / final implementation report):
+1. Actual application structure, entry points, routes, scene architecture, and UI conventions.
+2. Existing Three.js scene / model / animation / interaction systems and asset locations.
+3. Existing player identity, authentication, user profile, and account creation flow.
+4. Existing Express API structure and persistence/database layer, if any.
+5. Existing inventory, mail, notification, or collection systems, if any, that should be reused.
+6. Current scripts for build, lint, type-check, and tests.
+7. Git status / uncommitted changes, if Git is available.
+
+Then implement within the existing architecture. Do not stop after producing a plan or audit report: continue with the implementation. Do not ask the user to repeat information already present in the project or conversation. If a truly essential external credential or deployment secret is unavailable, build the safe integration points and clearly identify the one required configuration item in the final report; never invent credentials.
+
+SAFE CHANGE RULES
+- Do not delete, overwrite, or replace large existing files merely to simplify implementation.
+- Prefer small, focused, reviewable changes and reusable components / services.
+- Do not rename or reorganize unrelated scenes, assets, routes, or components.
+- Do not remove existing functionality to make this feature easier.
+- Do not alter package versions or install new dependencies unless necessary and justified by the existing codebase. Prefer what is already installed.
+- Do not install Playwright or another large browser-testing stack just for this task. Use the existing test setup and direct service/API tests where possible.
+- Do not add a new database or Docker dependency if the project already has a persistence mechanism. Reuse the current persistent storage layer.
+- If there is no persistent database at all, do not fake persistence with localStorage, sessionStorage, in-memory arrays, or hard-coded sample records. Implement the smallest persistent solution compatible with the project's current backend and deployment setup, and explicitly report any environment setup required. Do not introduce a heavyweight infrastructure migration without a clear need.
+- Do not create fake multiplayer. The gift code workflow must work asynchronously for two accounts at different times.
+- Do not claim a feature is complete if it is only a visual mockup or a client-side placeholder.
+
+PHYSICAL WORLD DESIGN — GIFT ATELIER & POST OFFICE
+Create a dedicated, discoverable building / interior in the existing Evermore town, with two connected areas:
+
+A. THE GIFT ATELIER
+A warm, charming gift-making workshop with:
+- A beautiful main wrapping table as the primary interactive station.
+- Shelves containing gift examples, ribbons, paper rolls, tags, ornaments, boxes, and stationery.
+- A small display area for finished gift examples.
+- Warm lamps, garlands, a decorated tree, snowy windows, subtle animated fire / candlelight where consistent with existing rendering.
+- A clear, physically readable path between item selection, wrapping, and the exit to the post office.
+
+B. THE EVERMORE POST OFFICE
+Connected directly to the atelier, with:
+- A welcoming post counter and post clerk / NPC if the existing NPC architecture supports it.
+- Brass scales, a date stamp / wax-seal station, parcels, sorting shelves, mail slots, and a visible dispatch area.
+- A personal parcel pickup / mailbox area for the recipient's received gifts.
+- A tasteful Creator Gift Desk / dashboard access point for the authorized creator.
+- A visible but unobtrusive explanation that a personalized gift code is meant to be shared outside Evermore.
+
+The player should be able to walk into these spaces, approach stations, trigger interactions, and see contextual prompts. Do not replace the entire activity with a large full-screen form. Use compact, well-designed panels only when a choice or text entry is needed. When a panel opens, the world must remain visually coherent; close it cleanly and return control to the player. Follow the existing interior camera and scene transition conventions.
+
+Ensure the building and interiors are spatially complete and navigable. Use real collision bounds and interaction zones. The character must not walk through tables, fireplaces, walls, shelves, the train track, trees, or other solid world geometry. Do not place decorative objects where they obstruct the intended path. Do not create invisible gaps, floating props, overlapping geometry, or inaccessible interaction points.
+
+CORE USER JOURNEY A — CREATOR PREPARES A GIFT
+
+STEP 1: ENTER THE GIFT ATELIER
+The creator enters the atelier and interacts with the main gift-making table. Provide a clear start action such as “Create a Personal Gift”. This is the start of the actual in-world experience, not a generic website landing page.
+
+STEP 2: CREATE A GIFT — CURATED CATALOG + CUSTOM COMPOSITION
+Offer both:
+- A curated catalog of ready-to-personalize gifts.
+- The ability to combine / customize selected components where the item type supports it.
+
+Suggested gift categories and initial examples:
+- Keepsakes: miniature snow globe, photo frame, small figurine.
+- Cozy Gifts: ceramic mug, scarf, gloves, tiny blanket.
+- Cute Gifts: teddy bear, bunny, penguin plush.
+- Decorative: tree ornament, candle, miniature lamp, garland decoration.
+- Magical: music box, little star, snow bottle / miniature winter scene.
+- Stationery: journal, postcard, letter set.
+- Special: curated gift bundles / combinations.
+
+Do not make these a wall of static product images. Each selectable gift must have a meaningful 3D preview using existing project assets or appropriate Three.js geometry / materials. The user should be able to rotate or inspect the preview where the existing interaction pattern allows it. Use the available real assets first. If an asset does not exist, create a coherent, lightweight 3D representation using the current Three.js conventions; do not show a fake “3D” button that does nothing.
+
+Minimum useful launch catalog: implement several genuinely distinct 3D gift types, not only different colors of the same box. Prefer a representative set such as a snow globe, ceramic mug, plush toy, Christmas ornament, small music box, and stationery / postcard set. Each item must have a distinct appearance and an actual saved configuration.
+
+STEP 3: PERSONALIZE THE GIFT ITEM
+The available controls depend on the selected item's capabilities. Support relevant options such as:
+- Main color / material palette.
+- Pattern or surface design.
+- Decorative accessories.
+- Small ornaments / additions.
+- A short engraving, initials, or recipient name where appropriate.
+- Optional bundle components.
+
+Changes must update the 3D preview immediately and be saved as structured configuration data. Do not expose meaningless options that have no visual effect. Keep controls understandable and curated; avoid overwhelming the screen with dozens of low-value toggles.
+
+STEP 4: WRAP THE GIFT — A REAL SEQUENCE
+After the item is finalized, take the creator to the wrapping table. This should feel tactile and sequential:
+1. The chosen item is placed on the work surface.
+2. The creator selects a box or wrapping style: classic, velvet, wooden, heart-shaped, or star-shaped where feasible.
+3. The creator selects wrapping-paper color / pattern.
+4. The wrapping material visibly covers / encloses the item.
+5. The creator selects a ribbon and bow style / color.
+6. Ribbon and bow visibly appear and are attached to the parcel.
+7. Optional additions: a small pine sprig, holly, flower, ornament, gift tag, or other restrained decoration.
+8. The creator applies a selected wax seal / stamp.
+9. The final package is presented for inspection.
+
+The sequence can use guided animations and contextual choices. The wrapping result must be visually reflected in the final parcel model and persisted in the gift snapshot. Do not implement this as a series of unrelated dropdowns while leaving the 3D object unchanged. Provide a “change previous step” ability before finalization. Animations may be skipped after the first viewing or with a clear skip option.
+
+STEP 5: WRITE A PERSONAL MESSAGE + NEW YEAR GREETING
+The personal greeting is a core part of the feature, not an optional afterthought.
+
+Allow the creator to:
+- Choose a card / letter style: Classic Christmas Letter, Cute Little Note, Vintage Postcard, or Elegant Holiday Card.
+- Write a personal message to the recipient.
+- Include a New Year greeting (editable text, not hard-coded to one exact wording).
+- Optionally personalize the recipient name / nickname.
+- Choose a restrained ink / accent color and card style where supported.
+- Preview the finished card as part of the package.
+
+The message must be preserved exactly as authored, with safe input handling, a sensible character limit, and correct rendering of line breaks. Do not allow arbitrary HTML or script in user messages. Provide thoughtful starter copy only as an optional template; never replace the creator's personal text.
+
+STEP 6: CHOOSE THE RECIPIENT
+Support two recipient types:
+
+A. FRIEND WITH AN EXISTING EVERMORE ACCOUNT
+- Search by exact username / select from the creator's known friends if a friend list exists.
+- Show a compact identity card with avatar and username / display name.
+- Bind the gift to that recipient's actual authenticated user ID on the server.
+- Only that account may redeem the code.
+- Do not rely on a display name alone for security.
+
+B. FRIEND WHO DOES NOT YET HAVE AN EVERMORE ACCOUNT
+- Allow the creator to create an unclaimed invitation-style gift.
+- The creator may enter a friendly recipient label / intended name for the card, but do not treat that label as verified identity.
+- The first eligible authenticated account to redeem the private code claims the gift.
+- Explain clearly to the creator that an unclaimed code should be shared privately with the intended friend.
+- After redemption, bind the gift permanently to that authenticated account.
+
+Do not require the creator to know or store a friend's email address unless the existing account system already genuinely requires it. Do not expose private account information in recipient search. If there is no friend system, provide safe exact-username lookup using existing user data and do not invent a public people directory.
+
+STEP 7: FINAL PREVIEW + PHYSICAL POST OFFICE HANDOFF
+Before dispatch, show a beautiful final preview with:
+- The actual gift item and its customizations.
+- Final box / wrapping / ribbon / seal.
+- Recipient name or intended recipient label.
+- Personal New Year greeting and letter preview.
+- Selected delivery presentation.
+
+Then let the creator confirm the gift and physically bring / submit the parcel at the post office counter. The post clerk / counter interaction should confirm recipient details, place the parcel on the scale, stamp it, and move it into the dispatch area. Use a short charming animation: the parcel is weighed, stamped with an Evermore mark, and placed into a dispatch bag / route tray.
+
+Offer the previously discussed delivery presentation choices:
+- Postman Delivery.
+- Christmas Express (train-themed dispatch).
+- Santa's Special Delivery (sleigh-themed dispatch).
+
+These choices should produce distinct visual / animation treatments where practical. They do not need to simulate real geographic routes or make delivery dependent on another player being online. Reuse the existing train and Santa sleigh features without breaking or duplicating them.
+
+After the physical handoff, the backend finalizes the immutable gift payload and creates the unique redemption code. The gift is now ready for external sharing.
+
+CORE USER JOURNEY B — CODE SHARING OUTSIDE EVERMORE
+
+THIS STEP IS ESSENTIAL AND MUST BE IMPLEMENTED, NOT MERELY DESCRIBED.
+
+When the creator completes the post-office handoff:
+1. The server securely generates a unique, hard-to-guess, single-use redemption code for this gift.
+2. The creator sees the code in a dedicated “Your gift is ready” experience.
+3. Provide a reliable “Copy Gift Code” action.
+4. Provide a “Copy Invitation Message” action with editable / templated text that includes the code and Evermore entry instructions.
+5. Provide a “Download / Save Gift Invitation Card” action. The card should look like a miniature premium Evermore Christmas / New Year invitation, featuring the recipient's name (if supplied), a short personalized greeting, gift artwork / thumbnail, and the redemption code. Use the project's available rendering / canvas techniques; do not add a heavy screenshot dependency without need.
+6. Provide a share action using the browser's native share API only when supported, with graceful copy / download fallbacks.
+7. Provide a clear “I've sent this code outside Evermore” confirmation action so the creator can accurately mark the gift as sent.
+
+The app must NOT pretend it has sent a Telegram / WhatsApp / email message. The creator shares the code manually outside the game. A successful clipboard copy is not proof that the message was actually sent. Only mark the status “sent” after the creator explicitly confirms that they shared it externally (or after a genuinely completed native-share action if the platform provides a reliable completion signal; do not infer delivery or reading).
+
+The generated invitation card is a shareable artifact. It must include the code clearly enough to use, but should not expose recipient account IDs or internal gift IDs. The code and the link must be handled carefully and must not be written into analytics logs or server logs.
+
+The creator should also be able to copy a plain-text instruction such as:
+“Your little Evermore surprise is ready! Open Evermore, choose Redeem a Gift, and enter this personal code: [CODE].”
+This is an editable template, not text that must be used verbatim.
+
+CORE USER JOURNEY C — FRIEND REDEEMS AND RECEIVES THE GIFT
+
+STEP 1: REDEEM ENTRY POINT
+Add a clear, discoverable “Redeem a Gift” entry point in a suitable existing menu / interface and in the Post Office. A friend should not need to wander around the entire town before finding where to enter the personal code.
+
+The redeem experience should be warm and in-world, but simple and fast:
+- Enter / paste the personal code.
+- Validate it on the server.
+- Show a small confirmation preview of the intended gift when safe to do so.
+- If it is valid for this account, claim it exactly once.
+- If it is an unclaimed invite code, bind it to this authenticated account on first redemption.
+- If it is targeted at another existing account, reject redemption for the wrong account without leaking sensitive details.
+
+STEP 2: THE PARCEL APPEARS IN THE RECIPIENT'S POST OFFICE
+After successful redemption, create a persistent received parcel in that recipient's mailbox / pickup shelf. The parcel should use the sender's actual final packaging configuration. Show a restrained in-game notification, for example:
+“You've received a little New Year surprise!”
+
+Do not block the screen with a giant modal. The recipient should be able to go to the post office, find the parcel, and collect it. The parcel must remain there across logout, refresh, browser restart, and later login until it is opened / claimed.
+
+STEP 3: RECEIVE & OPEN — A SPECIAL UNBOXING EXPERIENCE
+This is one of the emotional highlights of the feature. Give the recipient a polished, interactive sequence:
+1. The recipient approaches their mailbox / parcel shelf.
+2. The parcel is visually identifiable as theirs.
+3. The recipient picks it up / selects it and takes it to an opening surface or designated counter.
+4. The parcel is placed on the table.
+5. The ribbon is untied / removed.
+6. The wrapping paper opens / peels away.
+7. The greeting card / personal New Year letter is revealed and can be read.
+8. The actual customized 3D gift is revealed with a warm, magical but restrained reveal effect.
+9. The recipient can rotate / inspect the item where practical.
+10. The recipient can choose a small reaction (e.g. “Aww!”, “I love it!”, “So cute!”) if the existing UI supports it cleanly.
+
+The opening must reflect the sender's stored gift configuration. Do not display a generic placeholder gift when the sender created a customized object. Support skip / fast-forward for repeat viewing or accessibility, but the full animation should be available on first opening. Do not make the user repeat the whole sequence after a temporary network interruption; persist the opening state safely and recover gracefully.
+
+STEP 4: KEEP THE GIFT
+After reveal, offer:
+- “Keep in My Collection” / “Add to Inventory”.
+- “Display My Gift” where the item type supports placement in an existing player-owned display / room system.
+- “Send a Thank You Letter”.
+
+If no player-owned home / room placement system exists yet, do not invent a fake room or break world architecture. Implement the persistent inventory / collection now, and create a clean integration point for future display placement. If a real display surface system already exists, integrate it for supported items only.
+
+THE THREE APPROVED SOCIAL / MEMORY FEATURES
+
+1. GIFT COLLECTION
+Create a persistent collection of all received gifts. Each saved gift record / card should show:
+- Gift artwork / a thumbnail of the actual customized item.
+- Item name / gift type.
+- Sender's display name / username.
+- Date received.
+- The personal message / New Year greeting.
+- A way to inspect the gift again.
+- A clear kept / inventory state.
+
+This is the recipient's personal memory archive, not a public feed. It should remain available after logout, refresh, and future login. Privacy: a user can only see their own received collection.
+
+2. GIFT HISTORY & TRACKING
+Create a history view accessible to the authorized creator and an appropriate received-history view for each recipient.
+
+Use accurate, timestamped states. The creator-side lifecycle should include:
+- Preparing — a draft is being designed / wrapped.
+- Ready / Code Created — the gift is finalized and the code has been generated, but external sharing has not yet been confirmed.
+- Sent — the creator explicitly confirms sharing the code outside Evermore.
+- Delivered — the recipient has successfully redeemed the code and the parcel is available in their Evermore Post Office.
+- Opened — the recipient has opened the parcel and seen the gift.
+- Kept — the recipient has saved the gift into their collection / inventory.
+
+The recipient may see relevant states such as delivered, opened, and kept. Do not claim that a real-world messaging service delivered or read a message; Evermore only knows when the creator confirms sending and when the recipient redeems / opens / keeps the in-game gift.
+
+For every gift, retain event timestamps (where applicable), recipient, gift preview, selected delivery presentation, and current status. The history must be server-persisted. Use a timeline or compact tracking card that is visually elegant and easy to understand.
+
+3. THANK YOU LETTERS
+After opening a gift, the recipient can compose a personal Thank You Letter to the sender.
+- Reuse the same elegant letter / postcard visual language.
+- Support text entry, line breaks, and sensible character limits.
+- Persist the letter on the server and associate it with the original gift.
+- Notify / surface it to the authorized creator in the creator dashboard / gift history.
+- The creator can open and read the letter later, even if not online at the same time.
+- Do not create an open public messaging or chat feature under the guise of thank-you letters.
+
+CREATOR DASHBOARD — GIFT DESK
+The authorized creator needs a private, practical way to manage gifts. Provide a visually integrated “My Created Gifts” / “Gift Desk” view, reachable from the post office, with:
+- Draft / preparing gifts.
+- Ready gifts with newly generated codes (never expose codes to other users).
+- Gifts the creator marked as sent externally.
+- Gifts redeemed / delivered.
+- Gifts opened.
+- Gifts kept.
+- Received Thank You Letters.
+- Recipient identity / intended recipient label.
+- Gift thumbnail and personal greeting preview.
+- Timestamps and a clear status timeline.
+- A safe option to revoke and regenerate a code only while the gift has not been redeemed, where supported.
+
+The creator area must be protected by server-side authorization. A hidden button or client-side role check is not security. Do not hard-code a creator password, secret, or user ID into frontend source. Reuse the existing role / authentication system. If the project does not yet have an appropriate creator authorization mechanism, implement a minimal server-side configuration hook (for example an environment-configured creator account identifier compatible with the existing auth model), document the required setting, and deny access by default until it is configured. Never expose the configured secret or authorization logic to the browser.
+
+REDEMPTION CODE SECURITY & DATA INTEGRITY
+This must be real backend behavior, not a frontend-only simulation.
+
+Code requirements:
+- Generate codes using Node's cryptographically secure random generator (or the project's equivalent secure generator).
+- Use sufficient entropy; codes must not be sequential, guessable, or derived from usernames, gift IDs, timestamps, or dates.
+- Normalize user input safely (e.g. case-insensitive, trim whitespace, optionally ignore display separators) without reducing entropy.
+- Store a secure hash of the code for lookup; do not store plaintext codes in general gift records.
+- Show the plaintext code to the creator at generation time so it can be copied / shared. If the raw code is not retained securely, provide a safe revoke-and-regenerate workflow for a code that is lost before redemption.
+- Never put raw codes in server logs, client analytics, crash reports, or error messages.
+- Enforce one-time redemption atomically on the server (transaction / conditional update / unique constraint appropriate to the existing persistence layer). Two simultaneous redemption requests must not both succeed.
+- Bind codes for existing accounts to the exact intended recipient user ID.
+- For unclaimed friend invitations, allow first successful authenticated redemption to claim the code, then permanently bind it to that account.
+- A redeemed code can never be reused, including by the same account.
+- Rate-limit invalid redemption attempts and avoid revealing whether a code exists, belongs to another user, or has already been used beyond the minimum helpful user-facing explanation.
+- Validate ownership on every read, open, keep, and thank-you-letter endpoint.
+- Make state transitions idempotent and recoverable after retries / temporary network failures.
+- Do not trust client-supplied sender IDs, recipient IDs, status values, prices, timestamps, item ownership, or permissions. Derive identity from the authenticated server session / token.
+- Do not expose another user's gift details, private messages, or recipient list.
+
+PERSISTENT DATA MODEL
+Adapt names and shapes to the actual existing database / ORM / storage conventions. Do not impose a new ORM or database if the project already uses one. At minimum, persistent records should capture the following concepts:
+
+Gift record:
+- Stable gift ID.
+- Creator user ID.
+- Intended recipient user ID when targeting an existing account; nullable for an unclaimed invite.
+- Intended recipient display label when relevant (not a security identity).
+- Claimed recipient user ID after redemption.
+- Gift item type / catalog ID.
+- Structured item customization snapshot.
+- Structured packaging snapshot.
+- Delivery presentation choice.
+- Personal greeting / New Year message / letter text.
+- Card style / visual options.
+- Current lifecycle state.
+- Created, updated, finalized, sent-confirmed, redeemed, delivered, opened, and kept timestamps as applicable.
+
+Redemption credential record or equivalent:
+- Gift ID.
+- Secure code hash (unique).
+- Created / revoked / redeemed metadata.
+- No plaintext code in ordinary records or logs.
+
+Gift event / tracking record or equivalent:
+- Gift ID.
+- Event type / state transition.
+- Server-generated timestamp.
+- Relevant actor user ID, where appropriate.
+
+Thank-you letter record:
+- Gift ID.
+- Sender / recipient relationship (the gift recipient writes to the gift creator).
+- Letter content.
+- Created / updated timestamp.
+- Read state if the creator dashboard already has a notification convention.
+
+Received collection / inventory:
+- Ensure the gift and its exact customized item snapshot remain accessible to the recipient after redemption.
+- Avoid duplicate inventory entries when a request is retried.
+- Use the existing inventory system if present. If no inventory exists, add the smallest compatible persistent collection model rather than inventing a broad item economy.
+
+The finalized gift should become an immutable snapshot. Later catalog edits or asset updates must not silently change a gift already sent to a friend.
+
+API / SERVICE EXPECTATIONS
+Follow existing API route and service conventions; do not create a parallel API framework. The exact route names may differ, but the implementation must cover these operations:
+- Create / update a creator-owned gift draft.
+- Load a creator-owned draft.
+- Finalize a gift and issue its unique redemption code.
+- Mark a gift as externally sent only after creator confirmation.
+- Revoke / regenerate an unredeemed code safely, if included.
+- Redeem a code for the authenticated user.
+- Fetch only the authenticated user's incoming gifts / mailbox / collection.
+- Fetch only the authorized creator's outgoing gift history.
+- Open a received parcel and persist the opened state.
+- Keep / claim a gift into collection / inventory.
+- Submit a thank-you letter for a gift the user actually received.
+- Fetch thank-you letters for the authorized creator.
+
+Use clear validation, structured error handling, and server-side authorization. Keep API responses minimal and never return hashes, raw internal tokens, or another user's private data.
+
+UX / VISUAL QUALITY REQUIREMENTS
+- Premium cozy Christmas / New Year aesthetic; warm lighting, wood, ivory, burgundy, forest green, brass, snow, wax seals, paper textures, tasteful gold accents.
+- Cute and charming, but not childish or cluttered.
+- Consistent typography and spacing with the existing Evermore UI.
+- Clear hierarchy and concise labels.
+- No huge persistent text banners over the world, no oversized bottom panels that cover the scene, and no distracting permanent station labels.
+- Contextual interaction prompts should be small and unobtrusive.
+- Use small, deliberate transitions and subtle particle / glow effects; avoid excessive bloom, flashing, or visual noise.
+- Every major control must work. No inert buttons, fake tabs, decorative controls pretending to be functional, or sample data presented as live user data.
+- Provide loading, empty, success, and error states.
+- Prevent accidental duplicate submissions. Disable / debounce actions appropriately while a request is in flight.
+- Ensure keyboard focus, readable text, and appropriate contrast. Avoid relying on color alone to communicate status.
+- Respect the existing camera, viewport, responsive layout, and world controls.
+- UI should not steal movement controls while the player is typing or interacting with a modal / panel.
+- Keep animations performant and dispose of Three.js resources appropriately when scenes / previews unmount.
+
+NEW YEAR EXPERIENCE DETAILS
+This feature is specifically intended to let the creator prepare personal New Year congratulations for friends. Give the greeting meaningful prominence:
+- Offer an elegant New Year greeting card as part of every gift flow.
+- Include editable greeting copy and a personal letter.
+- Allow the creator to add the recipient's name / nickname.
+- Make the shareable invitation card feel like a small New Year surprise in its own right.
+- Do not hard-code a year into reusable UI or saved templates; allow the greeting / event year to be configured or edited.
+- Make it possible for two friends to receive different gifts and different messages from the same creator.
+
+ERROR HANDLING AND EDGE CASES
+Handle at least these cases:
+- Creator closes the game while preparing a draft: draft can be resumed.
+- Network fails during finalization: no duplicate gift or duplicate code; safe retry.
+- Clipboard permission is unavailable: allow manual code selection / copy fallback and invitation download.
+- Creator copies the code but does not actually send it: status remains “Ready / Code Created” until explicit confirmation.
+- Creator loses an unredeemed code: safely revoke / regenerate; old code must stop working.
+- Recipient enters an invalid code: show a friendly generic error and rate-limit attempts.
+- Recipient enters a code intended for another existing account: reject safely.
+- Two users attempt to redeem the same unclaimed code simultaneously: only one can claim it.
+- Recipient redeems the code twice: first succeeds, second is safely rejected or reports it is already in their collection without creating duplicates.
+- Recipient goes offline after redemption but before opening: parcel remains in their mailbox.
+- Recipient closes the game during the reveal: preserve a recoverable state and do not duplicate or lose the gift.
+- Recipient opens but does not click Keep: retain a clear pending / opened state and let them keep it later.
+- Creator and recipient are never online simultaneously: all state remains correct.
+- Sender or recipient tries to read another user's gift by changing a URL / ID: server denies access.
+- Thank-you letter submission is retried: no duplicate letter unless the user intentionally creates a new one.
+- A catalog asset changes later: previously sent gift snapshot remains stable.
+
+ACCEPTANCE TESTS — DO NOT CALL THE FEATURE COMPLETE UNTIL THESE WORK
+Use the existing test setup and add focused tests for services / routes / state transitions. At minimum verify:
+
+TEST 1 — EXISTING ACCOUNT RECIPIENT
+- Authorized creator creates a personalized gift for an existing test friend account.
+- Custom item, packaging, personal New Year message, and delivery presentation are saved.
+- Finalization creates one unique redemption code.
+- The creator can copy the code / invitation content.
+- The creator explicitly marks it as sent outside Evermore.
+- The intended friend redeems it successfully.
+- A different account cannot redeem it.
+- The gift appears in the intended friend's mailbox and is persisted.
+- The friend opens it and sees the exact custom item, packaging history / greeting content.
+- The friend keeps it; it appears once in Gift Collection / inventory.
+- All creator and recipient history states and timestamps are accurate.
+
+TEST 2 — NEW FRIEND / UNCLAIMED INVITE
+- Creator prepares a gift for a friend without an existing account.
+- The code is unclaimed until a friend creates / uses an authenticated account and redeems it.
+- The first successful account becomes the permanent recipient.
+- Another account cannot redeem it afterward.
+
+TEST 3 — SINGLE USE / CONCURRENCY
+- A code cannot be redeemed twice.
+- Concurrent redemption requests cannot create two recipients or duplicate gifts.
+- Repeated API calls do not duplicate inventory entries, status events, or thank-you letters.
+
+TEST 4 — PERSISTENCE
+- Draft, finalized gift, redemption, mailbox, opened state, kept state, collection, and thank-you letter survive page refresh and server restart using the project's real persistence layer.
+- A creator and friend can use separate browser sessions / accounts at different times and see the correct state.
+
+TEST 5 — PRIVACY / AUTHORIZATION
+- Non-creator accounts cannot access the creator Gift Desk or other people's outgoing gift history.
+- A recipient sees only their own incoming gifts and collection.
+- A creator cannot read a different creator's private data.
+- A user cannot spoof sender / recipient IDs or modify status from the client.
+- Raw redemption codes and private messages do not appear in logs.
+
+TEST 6 — VISUAL / GAMEPLAY
+- The creator can enter the atelier, select and customize an actual 3D gift, wrap it, write a message, choose a recipient, and physically dispatch it through the post office.
+- The recipient can find and open the parcel in the in-world post office.
+- Character movement, collisions, camera behavior, train, Santa sleigh, snowfall, and existing world interactions remain intact.
+- Panels work at the project's supported viewport sizes and do not permanently cover the lower part of the world.
+
+IMPLEMENTATION ORDER
+Work in this order to reduce regressions:
+1. Audit architecture, assets, authentication, and persistence.
+2. Define the gift lifecycle and persistent data / service layer.
+3. Implement secure creation, finalization, code generation, redemption, and authorization.
+4. Implement the creator Gift Desk and outside-game invitation / code-sharing tools.
+5. Implement the 3D Gift Atelier and wrapping interactions.
+6. Implement Post Office physical dispatch and recipient mailbox / redeem entry point.
+7. Implement recipient unboxing, keeping, and Gift Collection.
+8. Implement Gift History & Tracking and Thank You Letters.
+9. Integrate the delivery presentation choices and polish animation / feedback.
+10. Run build, type-check, lint, and focused tests; inspect changes for regressions.
+
+If some 3D polish cannot be completed without new art assets, do not fake a completed feature. Implement the strongest coherent version using existing assets and lightweight Three.js geometry, clearly report any remaining art gap, and keep the system functional end-to-end.
+
+FINAL VERIFICATION AND REPORT
+Before finishing:
+- Run the existing production build.
+- Run TypeScript checks, lint, and existing tests where available.
+- Add / run focused tests for gift code security, state transitions, recipient binding, single-use behavior, and persistence.
+- Check for TypeScript errors, broken imports, missing assets, runtime errors, and console warnings introduced by this work.
+- Confirm existing Santa sleigh and adjustable snowfall still work.
+- Confirm the feature is not merely mocked and the backend actually persists gift records.
+- Inspect the final diff and ensure unrelated files / features were not needlessly changed.
+
+At the end, provide a concise but precise implementation report containing:
+1. What was actually implemented.
+2. The full creator-to-friend flow, including how the creator shares the code outside Evermore.
+3. The exact persistence / authentication approach reused or added.
+4. The security properties of the redemption code.
+5. The Gift Collection, Gift History & Tracking, and Thank You Letter behavior.
+6. Files / modules changed at a high level.
+7. Build / type-check / lint / test results (do not claim a check passed if it was not run).
+8. Any remaining limitations or required environment variables / setup.
+
+FINAL NON-NEGOTIABLE REMINDER
+Do not forget why this feature exists: the creator wants to make individual, personal gifts and New Year greetings for friends, send each friend their own private code OUTSIDE the game, and let each friend enter Evermore to discover, open, and keep their own gift INSIDE the game. Every screen, interaction, backend rule, and test should reinforce that experience.

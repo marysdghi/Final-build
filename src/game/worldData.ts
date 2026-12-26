@@ -1863,6 +1863,28 @@ export function buildWorldColliders(): BoxCollider[] {
     { id: 'cin_row2_r', minX: CX + 1.4, maxX: CX + 3.95, minY: 0, maxY: 2.85, minZ: 1.95, maxZ: 3.05, solidForPlayer: true, solidForCamera: false, label: 'Cinema Seats' },
   );
 
+  // ── 3D Gift Atelier & Post Office Wing interior colliders around (-120, 0, 0) ──
+  const AX = -120;
+  c.push(
+    { id: 'atl_n', minX: AX - 8.2, maxX: AX + 8.2, minY: 0, maxY: 5.2, minZ: -5.2, maxZ: -4.8, solidForPlayer: true, solidForCamera: true },
+    { id: 'atl_s', minX: AX - 8.2, maxX: AX + 8.2, minY: 0, maxY: 5.2, minZ: 4.8, maxZ: 5.2, solidForPlayer: true, solidForCamera: true },
+    { id: 'atl_w', minX: AX - 8.2, maxX: AX - 7.8, minY: 0, maxY: 5.2, minZ: -5.2, maxZ: 5.2, solidForPlayer: true, solidForCamera: true },
+    { id: 'atl_e', minX: AX + 7.8, maxX: AX + 8.2, minY: 0, maxY: 5.2, minZ: -5.2, maxZ: 5.2, solidForPlayer: true, solidForCamera: true },
+    // Dividing archway piers (central walkway z: -2.6..+2.8 stays wide open)
+    { id: 'atl_arch_n', minX: AX - 0.25, maxX: AX + 0.25, minY: 0, maxY: 5.2, minZ: -5.0, maxZ: -2.6, solidForPlayer: true, solidForCamera: false },
+    { id: 'atl_arch_s', minX: AX - 0.25, maxX: AX + 0.25, minY: 0, maxY: 5.2, minZ: 3.0, maxZ: 5.0, solidForPlayer: true, solidForCamera: false },
+    // West Wing: wrapping table, shelf, tree, fireplace
+    { id: 'atl_wrap_table', minX: AX - 5.5, maxX: AX - 2.1, minY: 0, maxY: 1.5, minZ: -1.15, maxZ: 0.55, solidForPlayer: true, solidForCamera: false, label: 'Wrapping Table' },
+    { id: 'atl_shelf_w', minX: AX - 7.9, maxX: AX - 7.2, minY: 0, maxY: 3.4, minZ: -3.3, maxZ: 2.9, solidForPlayer: true, solidForCamera: false },
+    { id: 'atl_tree', minX: AX - 7.2, maxX: AX - 5.6, minY: 0, maxY: 3.6, minZ: -4.2, maxZ: -2.6, solidForPlayer: true, solidForCamera: false },
+    { id: 'atl_hearth', minX: AX - 7.95, maxX: AX - 6.75, minY: 0, maxY: 2.4, minZ: 2.2, maxZ: 4.2, solidForPlayer: true, solidForCamera: false },
+    // East Wing: Post Office teller counter, cubby wall, parcel pickup shelf, Creator Gift Desk
+    { id: 'atl_counter', minX: AX + 3.65, maxX: AX + 5.15, minY: 0, maxY: 1.6, minZ: -3.5, maxZ: 1.1, solidForPlayer: true, solidForCamera: false, label: 'Post Teller Counter' },
+    { id: 'atl_cubby_e', minX: AX + 7.2, maxX: AX + 7.9, minY: 0, maxY: 3.4, minZ: -3.7, maxZ: 2.5, solidForPlayer: true, solidForCamera: false },
+    { id: 'atl_pickup', minX: AX + 4.05, maxX: AX + 6.75, minY: 0, maxY: 1.6, minZ: 2.6, maxZ: 3.8, solidForPlayer: true, solidForCamera: false, label: 'Parcel Pickup Shelf' },
+    { id: 'atl_creator_desk', minX: AX + 0.75, maxX: AX + 2.85, minY: 0, maxY: 1.3, minZ: -3.95, maxZ: -2.85, solidForPlayer: true, solidForCamera: false, label: 'Creator Gift Desk' },
+  );
+
   return c;
 }
 
@@ -2374,6 +2396,14 @@ export function buildInteractables(): InteractableDef[] {
       const s = SEAT_ANCHORS.find((a) => a.id === sid)!;
       return { id: `i_seat_${sid}`, kind: 'seat' as const, label: s.label, promptAction: 'Sit to watch short film', x: s.x, y: s.y + 0.6, z: s.z, radius: 1.85, seatId: sid, interiorId: 'cinema_auditorium' };
     }),
+    // Doorway inside Secret Post Office connecting to the Gift Atelier & Post Office Wing
+    { id: 'i_atelier_door', kind: 'atelier_door', label: 'Gift Atelier & Post Office Wing', promptAction: 'Enter Gift Atelier', x: -15.5, y: 1.2, z: -12.1, radius: 2.35, interiorId: 'post' },
+    // Gift Atelier & Post Office Wing interior stations & exit door
+    { id: 'i_atelier_exit', kind: 'atelier_door', label: 'Post Office Exit Door', promptAction: 'Return to Secret Post Office', x: -120, y: 1.2, z: 4.1, radius: 2.3, interiorId: 'gift_atelier' },
+    { id: 'i_atelier_table', kind: 'atelier_table', label: 'Gift Wrapping Table', promptAction: 'Design & wrap a personalized gift', x: -123.8, y: 1.0, z: -0.3, radius: 2.6, interiorId: 'gift_atelier' },
+    { id: 'i_atelier_counter', kind: 'atelier_counter', label: 'Post Office Dispatch Counter', promptAction: 'Redeem code or dispatch gift', x: -115.6, y: 1.05, z: -1.2, radius: 2.6, interiorId: 'gift_atelier' },
+    { id: 'i_atelier_pickup', kind: 'atelier_pickup', label: 'Parcel Pickup Shelf', promptAction: 'Open received parcels & collection', x: -114.6, y: 1.0, z: 3.2, radius: 2.4, interiorId: 'gift_atelier' },
+    { id: 'i_atelier_desk', kind: 'atelier_desk', label: 'Creator Gift Desk', promptAction: 'Open drafts, tracking & thank-you letters', x: -118.2, y: 1.0, z: -3.4, radius: 2.3, interiorId: 'gift_atelier' },
   );
 
   for (const col of COLLECTIBLES) {
@@ -2395,6 +2425,7 @@ export function buildInteractables(): InteractableDef[] {
 
 export function getZoneNameAt(x: number, z: number): string {
   if (x >= 100 && x <= 140 && z >= -20 && z <= 20) return 'Cinema Auditorium';
+  if (x >= -132 && x <= -108 && z >= -10 && z <= 10) return 'Gift Atelier & Post Office';
   // Check interiors first
   for (const b of BUILDINGS) {
     if (!b.enterable) continue;
@@ -2422,6 +2453,7 @@ export function getZoneNameAt(x: number, z: number): string {
 
 export function isPointInBuildingInterior(x: number, z: number): string | null {
   if (x >= 100 && x <= 140 && z >= -20 && z <= 20) return 'cinema_auditorium';
+  if (x >= -132 && x <= -108 && z >= -10 && z <= 10) return 'gift_atelier';
   for (const b of BUILDINGS) {
     if (!b.enterable) continue;
     if (

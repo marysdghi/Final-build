@@ -331,7 +331,7 @@ export const GameModals: React.FC<GameModalsProps> = ({
     return () => window.removeEventListener('keydown', onKey, true);
   }, [rebinding, cameraSettings, onUpdateCameraSettings]);
 
-  if (!modal) return null;
+  if (!modal || modal === 'giftAtelier' || modal === 'mailbox') return null;
 
   const redeemGiftCode = async (type: 'santa' | 'tree') => {
     setGiftResult(null);
@@ -1260,8 +1260,19 @@ export const GameModals: React.FC<GameModalsProps> = ({
               A little secret, just between us. Whatever you leave here is meant for <strong>{recipientName}</strong>&apos;s eyes only.
             </p>
             <p className="mt-1 text-[11px] text-[#7a5a48]">
-              Note: This prototype stores keepsake copies on-device and delivers letters to the single owner mailbox (full cross-player private inbox delivery requires a persistent database and multi-account authentication).
+              Note: This keepsake form stores local copies on-device. For persistent cross-account delivery, redemption codes, and the 3D Gift Atelier, visit the Evermore Post Office &amp; Gift Atelier below.
             </p>
+            {onOpenMailbox && (
+              <div className="mt-2">
+                <button
+                  type="button"
+                  onClick={() => onOpenMailbox()}
+                  className="evermore-btn-primary rounded-lg px-3.5 py-1.5 text-xs font-semibold"
+                >
+                  Open Post Office &amp; Gift Atelier
+                </button>
+              </div>
+            )}
             <div className="evermore-ornament-rule my-4" />
             <div className="grid gap-5 md:grid-cols-2">
               {/* Public member submission with recipient, stationery & wax seal */}

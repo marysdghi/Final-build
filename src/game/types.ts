@@ -31,7 +31,8 @@ export type ActiveModal =
   | 'noticeBoard'
   | 'cinema'
   | 'wishWall'
-  | 'mailbox';
+  | 'mailbox'
+  | 'giftAtelier';
 
 export type HeldItemType =
   | null
@@ -270,7 +271,12 @@ export interface InteractableDef {
     | 'cinema'
     | 'wish_wall'
     | 'postbox'
-    | 'pet';
+    | 'pet'
+    | 'atelier_door'
+    | 'atelier_table'
+    | 'atelier_counter'
+    | 'atelier_pickup'
+    | 'atelier_desk';
   label: string;
   promptAction: string;
   x: number;
@@ -528,6 +534,7 @@ export interface HudSnapshot {
   timeOfDay?: TimeOfDay;
   consumeLabel?: string | null;
   insideCinema?: boolean;
+  insideGiftAtelier?: boolean;
   cinemaPlaying?: boolean;
   cinemaFilmTitle?: string;
   cinemaFilmIndex?: number;
