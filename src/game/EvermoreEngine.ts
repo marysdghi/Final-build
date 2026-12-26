@@ -99,6 +99,7 @@ export class EvermoreEngine {
   private textures: TextureBundle;
   private globe: GlobeAssembly;
   private globeShakePivot = new THREE.Group();
+  private reducedMotion = false;
   private village: VillageSceneHandles;
   private localAvatar: CharacterRig;
   private fpArms: FirstPersonRig;
@@ -137,10 +138,10 @@ export class EvermoreEngine {
   private toastMessage: string | null = null;
   private toastTimer = 0;
 
-  // Globe inspection orbit (cleanly frames entire dome + base + bow below title with zero crown overlap)
-  private globeYaw = 0.04;
-  private globePitch = 0.19;
-  private globeDist = 180;
+  // Globe inspection orbit (seats the heirloom globe squarely on the photographed walnut table)
+  private globeYaw = 0.02;
+  private globePitch = 0.12;
+  private globeDist = 146;
   private snowSwirl = 0;
   private globeShakeAmp = 0;
   private globeShakePhase = 0;
@@ -317,11 +318,13 @@ export class EvermoreEngine {
 
     this.renderer = new THREE.WebGLRenderer({
       antialias: !this.isSoftwareGl,
+      alpha: true,
       powerPreference: 'high-performance',
     });
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
     this.renderer.toneMappingExposure = 1.02;
+    this.renderer.setClearColor(0x000000, autostart ? 1 : 0);
     this.renderer.setPixelRatio(this.isSoftwareGl ? 1 : Math.min(window.devicePixelRatio, 2));
     this.renderer.shadowMap.enabled = !this.isSoftwareGl;
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
@@ -329,8 +332,8 @@ export class EvermoreEngine {
     container.appendChild(this.renderer.domElement);
 
     this.scene = new THREE.Scene();
-    this.scene.background = new THREE.Color('#0c1220');
-    this.scene.fog = new THREE.FogExp2('#10192b', 0.0034);
+    this.scene.background = autostart ? new THREE.Color('#0c1220') : null;
+    this.scene.fog = autostart ? new THREE.FogExp2('#10192b', 0.0138) : null;
 
     // Mandatory studio environment map for realistic brass/glass highlights
     const pmrem = new THREE.PMREMGenerator(this.renderer);
@@ -342,7 +345,7 @@ export class EvermoreEngine {
       initialSettings.fov,
       (container.clientWidth || window.innerWidth) / Math.max(1, container.clientHeight || window.innerHeight),
       0.08,
-      360
+      900
     );
     this.scene.add(this.camera);
 
@@ -408,11 +411,16 @@ export class EvermoreEngine {
     // Keep the isolated 3D Cinema Auditorium & Gift Atelier stationary outside globeShakePivot
     this.scene.add(this.village.cinema.root);
     this.scene.add(this.village.giftAtelier.root);
+    // Hide detached interior rooms during title/entering so nothing strays into the globe backdrop!
+    this.village.cinema.root.visible = Boolean(autostart);
+    this.village.giftAtelier.root.visible = Boolean(autostart);
 
     this.globe = createSnowGlobeAssembly(this.textures, this.isSoftwareGl);
     this.globeShakePivot.add(this.globe.root);
-    // Keep parlor table, contact shadow & room strictly stationary on the scene root!
+    // Keep contact shadow anchored on the tabletop beneath the globe
     this.scene.add(this.globe.parlorGroup);
+
+    this.reducedMotion = typeof window !== 'undefined' && Boolean(window.matchMedia?.('(prefers-reduced-motion: reduce)').matches);
 
     // Local Player Avatar (visible in TPP & hidden automatically in FPP)
     this.localAvatar = createCharacterRig(this.appearance, this.textures);
@@ -516,6 +524,10 @@ export class EvermoreEngine {
       this.stage = 'playing';
       this.entryProgress = 1;
       this.globe.setExteriorOpacity(0);
+      this.village.cinema.root.visible = true;
+      this.village.giftAtelier.root.visible = true;
+      this.renderer.setClearColor('#0c1220', 1);
+      this.scene.background = new THREE.Color('#0c1220');
       this.scene.fog = new THREE.FogExp2('#10192b', 0.0138);
     }
     this.syncBodyState();
@@ -870,6 +882,7 @@ export class EvermoreEngine {
     this.entryProgress = 0;
     this.audio.playChime(659.25);
     this.syncBodyState();
+    this.emitHud();
   }
 
   public returnToGlobe() {
@@ -882,7 +895,11 @@ export class EvermoreEngine {
     this.audio.setCinemaActive(false);
     this.player.isSeated = false;
     this.globe.setExteriorOpacity(1);
-    this.scene.fog = new THREE.FogExp2('#10192b', 0.0034);
+    this.village.cinema.root.visible = false;
+    this.village.giftAtelier.root.visible = false;
+    this.renderer.setClearColor(0x000000, 0);
+    this.scene.background = null;
+    this.scene.fog = null;
     this.fpArms.root.visible = false;
     this.localAvatar.root.visible = true;
     this.syncBodyState();
@@ -2802,7 +2819,11 @@ export class EvermoreEngine {
     });
 
     if (this.stage === 'globe') {
-      // STRICT SEPARATION: Only the snow globe + miniature village move; parlor tabletop & camera stay 100% still!
+      // Keep canvas fully transparent with zero fog so the photographic parlor shows cleanly behind the globe
+      this.scene.fog = null;
+      this.scene.background = null;
+      this.starPoints.visible = false;
+      // STRICT SEPARATION: Only the snow globe + miniature village move; parlor photo & shadow stay grounded!
       if (this.globeShakeAmp > 0.0005) {
         this.globeShakePhase += dt * 34;
         this.globeShakeAmp *= Math.exp(-3.2 * dt);
@@ -2812,14 +2833,25 @@ export class EvermoreEngine {
         this.globeShakePivot.rotation.z = dampValue(this.globeShakePivot.rotation.z, 0, 8, dt);
         this.globeShakePivot.rotation.x = dampValue(this.globeShakePivot.rotation.x, 0, 8, dt);
       }
-      // Gentle living snow globe showcase orbit matching the visual reference framing
-      this.globeYaw += Math.sin(this.elapsed * 0.15) * dt * 0.015;
-      const cx = Math.sin(this.globeYaw) * Math.cos(this.globePitch) * this.globeDist;
-      const cy = Math.sin(this.globePitch) * this.globeDist + 8;
-      const cz = Math.cos(this.globeYaw) * Math.cos(this.globePitch) * this.globeDist;
+      // Subtle living showcase drift (paused when reduced motion is enabled)
+      if (!this.reducedMotion) {
+        this.globeYaw += Math.sin(this.elapsed * 0.14) * dt * 0.01;
+      }
+      // Seat the pedestal cleanly onto the polished walnut table surface across desktop, tablet & mobile
+      const aspect = this.camera.aspect || 1;
+      const responsiveDist = aspect < 0.7
+        ? Math.min(280, this.globeDist * 1.72)
+        : aspect < 1
+          ? Math.min(265, this.globeDist * (1 + (1 - aspect) * 0.92))
+          : this.globeDist;
+      const focusY = aspect < 0.7 ? 40.0 : aspect < 1 ? 13.4 : 12.6;
+      const camLiftY = aspect < 0.7 ? 40.4 : 13.0;
+      const cx = Math.sin(this.globeYaw) * Math.cos(this.globePitch) * responsiveDist;
+      const cy = Math.sin(this.globePitch) * responsiveDist + camLiftY;
+      const cz = Math.cos(this.globeYaw) * Math.cos(this.globePitch) * responsiveDist;
       this.camera.position.set(cx, cy, cz);
-      this.camera.lookAt(0, -1.0, 0);
-      this.camera.fov = dampValue(this.camera.fov, 41, 6, dt);
+      this.camera.lookAt(0, focusY, 0);
+      this.camera.fov = dampValue(this.camera.fov, aspect < 1 ? 45 : 41, 6, dt);
       this.camera.updateProjectionMatrix();
       this.fpArms.root.visible = false;
       this.localAvatar.root.visible = true;
@@ -2829,21 +2861,33 @@ export class EvermoreEngine {
       // Smooth magical zoom through the glass dome right into Grand Christmas Square!
       this.entryProgress = Math.min(1, this.entryProgress + dt * 0.85);
       const ease = 1 - Math.pow(1 - this.entryProgress, 3);
-      const startX = Math.sin(this.globeYaw) * Math.cos(this.globePitch) * this.globeDist;
-      const startY = Math.sin(this.globePitch) * this.globeDist + 8;
-      const startZ = Math.cos(this.globeYaw) * Math.cos(this.globePitch) * this.globeDist;
+      const aspect = this.camera.aspect || 1;
+      const responsiveDist = aspect < 0.7
+        ? Math.min(280, this.globeDist * 1.72)
+        : aspect < 1
+          ? Math.min(265, this.globeDist * (1 + (1 - aspect) * 0.92))
+          : this.globeDist;
+      const focusY = aspect < 0.7 ? 40.0 : aspect < 1 ? 13.4 : 12.6;
+      const camLiftY = aspect < 0.7 ? 40.4 : 13.0;
+      const startX = Math.sin(this.globeYaw) * Math.cos(this.globePitch) * responsiveDist;
+      const startY = Math.sin(this.globePitch) * responsiveDist + camLiftY;
+      const startZ = Math.cos(this.globeYaw) * Math.cos(this.globePitch) * responsiveDist;
 
       this.camera.position.set(
         THREE.MathUtils.lerp(startX, this.player.x, ease),
         THREE.MathUtils.lerp(startY, this.player.y + 3.1, ease),
         THREE.MathUtils.lerp(startZ, this.player.z + 4.8, ease)
       );
-      this.camera.lookAt(0, THREE.MathUtils.lerp(6.5, 2.2, ease), 0);
+      this.camera.lookAt(0, THREE.MathUtils.lerp(focusY, 2.2, ease), 0);
       this.globe.setExteriorOpacity(1 - ease);
-      this.camera.fov = THREE.MathUtils.lerp(42, this.settings.fov, ease);
+      this.camera.fov = THREE.MathUtils.lerp(aspect < 1 ? 45 : 41, this.settings.fov, ease);
       this.camera.updateProjectionMatrix();
       if (this.entryProgress >= 1) {
         this.stage = 'playing';
+        this.village.cinema.root.visible = true;
+        this.village.giftAtelier.root.visible = true;
+        this.renderer.setClearColor('#0c1220', 1);
+        this.scene.background = new THREE.Color('#0c1220');
         this.scene.fog = new THREE.FogExp2('#10192b', 0.0138);
         this.syncBodyState();
         this.emitHud();

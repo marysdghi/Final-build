@@ -128,10 +128,128 @@ export interface GiftThankYouRecord {
   readByCreator: boolean;
 }
 
+export type GiftCodeType = 'PRIVATE' | 'SHARED';
+export type GiftCodeStatus = 'active' | 'revoked';
+
+export interface GiftContentObjectRef {
+  id: string;
+  catalogId?: GiftItemTypeId;
+  title: string;
+  description: string;
+  positionSlot?: string;
+}
+
+export interface GiftContentLetterRef {
+  id: string;
+  title: string;
+  body: string;
+  cardStyle?: CardStyleId;
+  inkColor?: string;
+}
+
+export interface GiftContentMemoryRef {
+  id: string;
+  title: string;
+  caption: string;
+  dateLabel?: string;
+  mediaUrl?: string;
+}
+
+export interface GiftContentInteractionRef {
+  id: string;
+  trigger: string;
+  label: string;
+  revealText: string;
+}
+
+export interface GiftContentPackage {
+  schemaVersion: 1;
+  presentationTitle: string;
+  visualIdentity: {
+    theme: 'burgundy_gold' | 'evergreen_cream' | 'starlight_blue' | 'hearth_ivory';
+    accentColor: string;
+    backdropColor: string;
+  };
+  objects: GiftContentObjectRef[];
+  letters: GiftContentLetterRef[];
+  memories: GiftContentMemoryRef[];
+  newYearWishes: string[];
+  hiddenInteractions: GiftContentInteractionRef[];
+  audioRef: string | null;
+  animationRef: string | null;
+  unboxingSequence: string[];
+}
+
+export interface GiftRecipientProfile {
+  id: string;
+  creatorHandle: string;
+  accountHandle: string | null;
+  displayName: string;
+  relationship: string;
+  privateNotes: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface GiftCodeSummary {
+  id: string;
+  giftId: string;
+  codeType: GiftCodeType;
+  codePreview: string;
+  intendedRecipientId: string | null;
+  intendedHandle: string | null;
+  usageLimit: number | null;
+  redemptionCount: number;
+  expiresAt: string | null;
+  status: GiftCodeStatus;
+  createdAt: string;
+  revokedAt: string | null;
+  redeemedAt: string | null;
+  redeemedByHandle: string | null;
+}
+
+export interface RedemptionHistoryEntry {
+  id: string;
+  giftCodeId: string;
+  giftId: string;
+  accountHandle: string;
+  codeType: GiftCodeType;
+  redeemedAt: string;
+}
+
+export interface GiftLetterEntry {
+  id: string;
+  giftId: string | null;
+  ownerHandle: string;
+  recipientHandle: string | null;
+  title: string;
+  body: string;
+  cardStyle: CardStyleId;
+  inkColor: string;
+  isPrivate: boolean;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface GiftMemoryEntry {
+  id: string;
+  giftId: string | null;
+  ownerHandle: string;
+  recipientHandle: string | null;
+  title: string;
+  caption: string;
+  memoryDate: string;
+  mediaUrl: string;
+  isPrivate: boolean;
+  createdAt: string;
+  updatedAt: string;
+}
+
 export interface GiftPublicSnapshot {
   id: string;
   creatorHandle: string;
   creatorDisplayName: string;
+  recipientId: string | null;
   intendedRecipientHandle: string | null;
   intendedRecipientDisplayName: string | null;
   intendedRecipientLabel: string;
@@ -142,12 +260,16 @@ export interface GiftPublicSnapshot {
   itemName: string;
   packaging: GiftPackagingConfig;
   greeting: GiftGreetingConfig;
+  contentPackage: GiftContentPackage;
   delivery: DeliveryPresentationId;
   status: GiftLifecycleStatus;
+  isPublished: boolean;
   reaction: GiftReactionId | null;
   keptInCollection: boolean;
   hasActiveCode: boolean;
   codePreview: string | null;
+  codes?: GiftCodeSummary[];
+  redemptions?: RedemptionHistoryEntry[];
   createdAt: string;
   updatedAt: string;
   finalizedAt: string | null;
@@ -170,6 +292,7 @@ export interface GiftCollectionEntry {
   item: GiftItemConfig;
   packaging: GiftPackagingConfig;
   greeting: GiftGreetingConfig;
+  contentPackage?: GiftContentPackage;
   delivery: DeliveryPresentationId;
   reaction: GiftReactionId | null;
   keptAt: string;
@@ -705,6 +828,65 @@ export function createDefaultGreetingConfig(defaultYear?: string): GiftGreetingC
   };
 }
 
+export function createDefaultContentPackage(params?: {
+  presentationTitle?: string;
+  catalogId?: GiftItemTypeId;
+  itemName?: string;
+}): GiftContentPackage {
+  return {
+    schemaVersion: 1,
+    presentationTitle: params?.presentationTitle || 'A Winter Keepsake from Evermore',
+    visualIdentity: {
+      theme: 'burgundy_gold',
+      accentColor: '#d4a359',
+      backdropColor: '#2a0e15',
+    },
+    objects: params?.catalogId
+      ? [
+          {
+            id: 'obj_primary',
+            catalogId: params.catalogId,
+            title: params.itemName || getCatalogItem(params.catalogId).name,
+            description: getCatalogItem(params.catalogId).description,
+            positionSlot: 'center_table',
+          },
+        ]
+      : [],
+    letters: [],
+    memories: [],
+    newYearWishes: ['Warm snow, steady lanterns, and a peaceful year ahead.'],
+    hiddenInteractions: [],
+    audioRef: null,
+    animationRef: 'unbox_velvet_reveal',
+    unboxingSequence: ['sealed', 'untie', 'unwrap', 'revealed'],
+  };
+}
+
+export function createNeutralTestGiftDraft(creatorDisplayName = 'Evermore Studio') {
+  const item = createDefaultItemConfig('snow_globe');
+  item.engraving = 'TEST KEEPSAKE';
+  const packaging = createDefaultPackagingConfig();
+  const greeting = createDefaultGreetingConfig();
+  greeting.recipientLabel = 'Test Recipient';
+  greeting.headline = 'Neutral Infrastructure Test Gift';
+  greeting.message =
+    'This neutral sample gift verifies secure code generation, redemption, unboxing, and collection persistence without referencing any real person.';
+  greeting.signature = creatorDisplayName;
+  return {
+    recipientMode: 'invite' as const,
+    intendedRecipientLabel: 'Test Recipient',
+    item,
+    packaging,
+    greeting,
+    contentPackage: createDefaultContentPackage({
+      presentationTitle: 'Neutral Test Gift Keepsake',
+      catalogId: 'snow_globe',
+      itemName: 'Miniature Snow Globe',
+    }),
+    delivery: 'postman' as DeliveryPresentationId,
+  };
+}
+
 export function sanitizeHexColor(raw: unknown, fallback: string): string {
   return typeof raw === 'string' && /^#[0-9a-f]{6}$/i.test(raw.trim()) ? raw.trim() : fallback;
 }
@@ -869,22 +1051,22 @@ export function drawInvitationCardToCanvas(
     ctx.fillText(`— With warmth, ${params.senderName.trim().slice(0, 32)}`, 390, 452);
   }
 
-  // Bottom code ribbon bar
+  // Bottom code ribbon bar (extra breathing room above footer)
   ctx.fillStyle = '#2a0d14';
-  ctx.fillRect(390, 476, 560, 86);
+  ctx.fillRect(390, 466, 560, 82);
   ctx.strokeStyle = '#d4a359';
   ctx.lineWidth = 2;
-  ctx.strokeRect(390, 476, 560, 86);
+  ctx.strokeRect(390, 466, 560, 82);
   ctx.textAlign = 'center';
   ctx.fillStyle = '#e2bd72';
   ctx.font = '600 13px Georgia, serif';
-  ctx.fillText('PERSONAL REDEMPTION CODE · ENTER IN EVERMORE', 670, 504);
+  ctx.fillText('EVERMORE REDEMPTION CODE · ENTER IN EVERMORE', 670, 493);
   ctx.fillStyle = '#fff5dc';
-  ctx.font = 'bold 28px monospace';
-  ctx.fillText(params.code, 670, 542);
+  ctx.font = 'bold 27px monospace';
+  ctx.fillText(params.code, 670, 530);
 
-  // Subtle footer instruction
+  // Subtle footer instruction with clear bottom margin
   ctx.fillStyle = '#6d503f';
   ctx.font = '14px Georgia, serif';
-  ctx.fillText('Open Evermore  →  Choose “Redeem a Gift”  →  Enter your private code above', w / 2, 610);
+  ctx.fillText('Open Evermore  →  Choose “Redeem Code”  →  Enter your code above', w / 2, 594);
 }

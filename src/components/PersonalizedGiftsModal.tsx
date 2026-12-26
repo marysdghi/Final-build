@@ -40,12 +40,14 @@ import {
   createDefaultGreetingConfig,
   createDefaultItemConfig,
   createDefaultPackagingConfig,
+  createNeutralTestGiftDraft,
   drawInvitationCardToCanvas,
   getCatalogItem,
 } from '../game/personalizedGifts';
 import type {
   DeliveryPresentationId,
   GiftCategoryId,
+  GiftCodeType,
   GiftCollectionEntry,
   GiftGreetingConfig,
   GiftItemConfig,
@@ -56,6 +58,7 @@ import type {
 } from '../game/personalizedGifts';
 import type { MailboxSessionState } from './MailboxModal';
 import { GiftStudioPreview } from './GiftStudioPreview';
+import { GiftAdminPanel } from './GiftAdminPanel';
 
 export type PersonalizedGiftTab = 'atelier' | 'desk' | 'redeem' | 'received' | 'collection';
 
@@ -163,6 +166,9 @@ export const PersonalizedGiftsModal: React.FC<PersonalizedGiftsModalProps> = ({
   }>({ found: false });
   const [lookupBusy, setLookupBusy] = useState(false);
   const [delivery, setDelivery] = useState<DeliveryPresentationId>('postman');
+  const [issueCodeType, setIssueCodeType] = useState<GiftCodeType>('PRIVATE');
+  const [issueUsageLimit, setIssueUsageLimit] = useState('');
+  const [issueExpiresDate, setIssueExpiresDate] = useState('');
   const [draftBusy, setDraftBusy] = useState(false);
   const [dispatchStage, setDispatchStage] = useState<null | 'weighing' | 'stamping' | 'dispatching'>(null);
 
@@ -176,6 +182,7 @@ export const PersonalizedGiftsModal: React.FC<PersonalizedGiftsModalProps> = ({
   // Redeem code state
   const [redeemInput, setRedeemInput] = useState('');
   const [redeemPreview, setRedeemPreview] = useState<{
+    codeType?: GiftCodeType;
     senderDisplayName: string;
     recipientLabel: string;
     yearLabel: string;
@@ -184,6 +191,7 @@ export const PersonalizedGiftsModal: React.FC<PersonalizedGiftsModalProps> = ({
     paperColor: string;
     ribbonColor: string;
     waxSealColor: string;
+    expiresAt?: string | null;
   } | null>(null);
   const [redeemBusy, setRedeemBusy] = useState(false);
   const [redeemError, setRedeemError] = useState('');
@@ -548,14 +556,24 @@ export const PersonalizedGiftsModal: React.FC<PersonalizedGiftsModalProps> = ({
     setDispatchStage('dispatching');
 
     try {
+      const usageLimit =
+        issueCodeType === 'SHARED' && issueUsageLimit.trim()
+          ? Math.max(1, Math.floor(Number(issueUsageLimit)))
+          : null;
+      const expiresAt = issueExpiresDate ? new Date(`${issueExpiresDate}T23:59:59.000Z`).toISOString() : null;
       const res = await fetch(`/api/gifts/creator/drafts/${encodeURIComponent(ensuredDraftId)}/finalize`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', ...authHeaders },
+        body: JSON.stringify({
+          codeType: issueCodeType,
+          usageLimit,
+          expiresAt,
+        }),
       });
       const data = await res.json().catch(() => ({}));
       if (!res.ok) {
         setDispatchStage(null);
-        flash(data.error || 'Could not finalize gift.', 'err');
+        flash(data.message || data.error || 'Could not finalize gift.', 'err');
         return;
       }
       await new Promise((r) => setTimeout(r, 420));
@@ -1236,17 +1254,15 @@ export const PersonalizedGiftsModal: React.FC<PersonalizedGiftsModalProps> = ({
               <div className="grid gap-4 lg:grid-cols-12">
                 {/* Left: Live 3D Studio Preview */}
                 <div className="flex flex-col gap-2 lg:col-span-5">
-                  <div className="relative h-72 w-full overflow-hidden rounded-2xl border border-[#C6A15B]/65 bg-[#1b0c10] shadow-inner lg:h-[360px]">
+                  <div className="rounded-2xl border border-[#C6A15B]/65 bg-[#1b0c10] p-2 shadow-inner">
                     <GiftStudioPreview
                       mode={wizardStep === 3 || wizardStep === 6 ? 'parcel' : 'item'}
                       item={itemCfg}
                       packaging={packCfg}
                       wrapStage={wizardStep === 6 ? 4 : wrapStage}
+                      heightClass="h-64 lg:h-[310px]"
+                      label={wizardStep === 3 || wizardStep === 6 ? 'Wrapped Parcel Preview' : activeCatalogMeta.name}
                     />
-                    <div className="pointer-events-none absolute bottom-2 left-2 right-2 flex items-center justify-between rounded-lg bg-[#16080b]/75 px-3 py-1.5 text-[11px] text-[#f3e3c2]">
-                      <span>{wizardStep === 3 || wizardStep === 6 ? 'Wrapped Parcel Preview' : activeCatalogMeta.name}</span>
-                      <span className="opacity-75">Drag to rotate</span>
-                    </div>
                   </div>
                   {/* Step Pills */}
                   <div className="grid grid-cols-6 gap-1 text-[10px] font-semibold">
@@ -1299,19 +1315,37 @@ export const PersonalizedGiftsModal: React.FC<PersonalizedGiftsModalProps> = ({
                     <div className="space-y-3">
                       <div className="flex flex-wrap items-center justify-between gap-2">
                         <h3 className="font-display text-xl font-semibold text-[#5a1a26]">1. Choose a Keepsake Gift</h3>
-                        <select
-                          value={categoryFilter}
-                          onChange={(e) => setCategoryFilter(e.target.value as 'all' | GiftCategoryId)}
-                          className="rounded border border-[#a77a45]/50 bg-white px-2 py-1 text-xs"
-                        >
-                          <option value="all">All Categories</option>
-                          <option value="keepsakes">Keepsakes</option>
-                          <option value="cozy">Cozy</option>
-                          <option value="cute">Cute</option>
-                          <option value="decorative">Decorative</option>
-                          <option value="magical">Magical</option>
-                          <option value="stationery">Stationery</option>
-                        </select>
+                        <div className="flex items-center gap-1.5">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              const sample = createNeutralTestGiftDraft(session?.displayName || playerName || 'Evermore Studio');
+                              setItemCfg(sample.item);
+                              setPackCfg(sample.packaging);
+                              setGreetCfg(sample.greeting);
+                              setDelivery(sample.delivery);
+                              setRecipientMode('invite');
+                              setWrapStage(4);
+                              flash('Loaded neutral infrastructure test gift.');
+                            }}
+                            className="evermore-btn-secondary rounded px-2 py-1 text-[10px] font-semibold"
+                          >
+                            Load Test Gift
+                          </button>
+                          <select
+                            value={categoryFilter}
+                            onChange={(e) => setCategoryFilter(e.target.value as 'all' | GiftCategoryId)}
+                            className="rounded border border-[#a77a45]/50 bg-white px-2 py-1 text-xs"
+                          >
+                            <option value="all">All Categories</option>
+                            <option value="keepsakes">Keepsakes</option>
+                            <option value="cozy">Cozy</option>
+                            <option value="cute">Cute</option>
+                            <option value="decorative">Decorative</option>
+                            <option value="magical">Magical</option>
+                            <option value="stationery">Stationery</option>
+                          </select>
+                        </div>
                       </div>
                       <div className="grid gap-2 sm:grid-cols-2">
                         {filteredCatalog.map((c) => {
@@ -1758,13 +1792,47 @@ export const PersonalizedGiftsModal: React.FC<PersonalizedGiftsModalProps> = ({
                         <div><strong>Recipient:</strong> {recipientMode === 'existing' ? `@${recipientLookup.handle || recipientQuery}` : `${greetCfg.recipientLabel || 'Dear Friend'} (Unclaimed Invite)`}</div>
                         <div><strong>Card:</strong> “{greetCfg.headline}”</div>
                       </div>
+                      <div className="rounded-xl border border-[#a77a45]/45 bg-[#f5ead4] p-3 space-y-2 text-xs">
+                        <div className="font-semibold text-[#5a1a26]">Redemption Code Type &amp; Rules</div>
+                        <div className="grid gap-2 sm:grid-cols-3">
+                          <select
+                            value={issueCodeType}
+                            onChange={(e) => setIssueCodeType(e.target.value as GiftCodeType)}
+                            className="rounded border border-[#a77a45]/50 bg-white px-2 py-1.5 text-xs"
+                          >
+                            <option value="PRIVATE">PRIVATE (Single-use)</option>
+                            <option value="SHARED">SHARED (Multi-recipient)</option>
+                          </select>
+                          {issueCodeType === 'SHARED' ? (
+                            <input
+                              type="number"
+                              min={1}
+                              value={issueUsageLimit}
+                              onChange={(e) => setIssueUsageLimit(e.target.value)}
+                              placeholder="Usage limit (optional)"
+                              className="rounded border border-[#a77a45]/50 bg-white px-2 py-1.5 text-xs"
+                            />
+                          ) : (
+                            <div className="flex items-center text-[11px] text-[#6d4e3b]">
+                              1 use only · bound privately
+                            </div>
+                          )}
+                          <input
+                            type="date"
+                            value={issueExpiresDate}
+                            onChange={(e) => setIssueExpiresDate(e.target.value)}
+                            title="Optional expiration date"
+                            className="rounded border border-[#a77a45]/50 bg-white px-2 py-1.5 text-xs"
+                          />
+                        </div>
+                      </div>
                       <button
                         type="button"
                         onClick={handleFinalizeGift}
                         className="evermore-btn-primary inline-flex w-full items-center justify-center gap-2 rounded-xl py-3 text-sm font-bold shadow"
                       >
                         <Gift className="h-4 w-4" />
-                        Finalize, Seal &amp; Generate Private Code
+                        Finalize, Seal &amp; Generate {issueCodeType} Code
                       </button>
                     </div>
                   )}
@@ -1802,9 +1870,9 @@ export const PersonalizedGiftsModal: React.FC<PersonalizedGiftsModalProps> = ({
                 </p>
               </div>
             ) : (
-              <div className="space-y-3">
+              <div className="space-y-4">
                 <div className="flex items-center justify-between">
-                  <h3 className="font-display text-2xl font-semibold text-[#5a1a26]">Creator Gift Desk &amp; History</h3>
+                  <h3 className="font-display text-2xl font-semibold text-[#f5e3be]">Creator Gift Desk &amp; History</h3>
                   <button
                     type="button"
                     onClick={loadCreatorDesk}
@@ -1900,6 +1968,13 @@ export const PersonalizedGiftsModal: React.FC<PersonalizedGiftsModalProps> = ({
                     })}
                   </div>
                 )}
+
+                <GiftAdminPanel
+                  authHeaders={authHeaders}
+                  gifts={creatorGifts}
+                  onFlash={flash}
+                  onRefreshGifts={() => void loadCreatorDesk()}
+                />
               </div>
             )
           ) : tab === 'redeem' ? (
@@ -1951,13 +2026,14 @@ export const PersonalizedGiftsModal: React.FC<PersonalizedGiftsModalProps> = ({
                     </div>
                     <div>
                       <div className="text-[10px] uppercase tracking-widest text-[#e2bd72]">
-                        Parcel Waiting · {redeemPreview.yearLabel}
+                        {redeemPreview.codeType === 'SHARED' ? 'Celebration Gift' : 'Private Parcel'} Waiting · {redeemPreview.yearLabel}
                       </div>
                       <div className="font-display text-xl font-semibold">
                         From {redeemPreview.senderDisplayName}
                       </div>
                       <div className="text-[11px] text-[#d9c19c]">
                         Prepared for {redeemPreview.recipientLabel || 'You'} · {redeemPreview.boxStyle} box
+                        {redeemPreview.expiresAt ? ` · Expires ${fmtDate(redeemPreview.expiresAt)}` : ''}
                       </div>
                     </div>
                   </div>
@@ -1976,7 +2052,7 @@ export const PersonalizedGiftsModal: React.FC<PersonalizedGiftsModalProps> = ({
             /* ── MY PARCELS / RECEIVED GIFTS ── */
             <div className="space-y-3">
               <div className="flex items-center justify-between">
-                <h3 className="font-display text-2xl font-semibold text-[#5a1a26]">My Post Office Parcel Shelf</h3>
+                <h3 className="font-display text-2xl font-semibold text-[#f5e3be]">My Post Office Parcel Shelf</h3>
                 <button
                   type="button"
                   onClick={loadIncoming}
@@ -2038,8 +2114,8 @@ export const PersonalizedGiftsModal: React.FC<PersonalizedGiftsModalProps> = ({
             /* ── PERSISTENT GIFT COLLECTION ── */
             <div className="space-y-3">
               <div>
-                <h3 className="font-display text-2xl font-semibold text-[#5a1a26]">My Keepsake Gift Collection</h3>
-                <p className="text-xs text-[#664b3d]">
+                <h3 className="font-display text-2xl font-semibold text-[#f5e3be]">My Keepsake Gift Collection</h3>
+                <p className="text-xs text-[#dcc4a0]">
                   Every gift you choose to keep is saved permanently here — room shelf display slots are prepared for future home customization.
                 </p>
               </div>
@@ -2133,12 +2209,14 @@ export const PersonalizedGiftsModal: React.FC<PersonalizedGiftsModalProps> = ({
               </div>
 
               <div className="grid gap-4 md:grid-cols-2">
-                <div className="relative h-72 w-full overflow-hidden rounded-xl border border-[#d4a359]/55 bg-[#16070a]">
+                <div className="rounded-xl border border-[#d4a359]/55 bg-[#16070a] p-2">
                   <GiftStudioPreview
                     mode="unboxing"
                     item={openingGift.item}
                     packaging={openingGift.packaging}
                     unboxStep={unboxStage}
+                    heightClass="h-60 sm:h-64"
+                    label={unboxStage === 'revealed' ? openingGift.itemName : 'Sealed Surprise Parcel'}
                   />
                 </div>
 

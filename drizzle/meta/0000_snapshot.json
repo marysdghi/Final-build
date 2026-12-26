@@ -1,0 +1,2754 @@
+{
+  "id": "c32657e5-df6b-406c-b5c5-fb57b83f7e97",
+  "prevId": "00000000-0000-0000-0000-000000000000",
+  "version": "7",
+  "dialect": "postgresql",
+  "tables": {
+    "public.creator_auth_state": {
+      "name": "creator_auth_state",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "smallint",
+          "primaryKey": true,
+          "notNull": true,
+          "default": 1
+        },
+        "claimed_creator_handle": {
+          "name": "claimed_creator_handle",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "claimed_at": {
+          "name": "claimed_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "unlocked_handles": {
+          "name": "unlocked_handles",
+          "type": "text[]",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'{}'::text[]"
+        },
+        "updated_at": {
+          "name": "updated_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {
+        "creator_auth_state_claimed_creator_handle_evermore_accounts_handle_fk": {
+          "name": "creator_auth_state_claimed_creator_handle_evermore_accounts_handle_fk",
+          "tableFrom": "creator_auth_state",
+          "tableTo": "evermore_accounts",
+          "columnsFrom": [
+            "claimed_creator_handle"
+          ],
+          "columnsTo": [
+            "handle"
+          ],
+          "onDelete": "set null",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {
+        "chk_creator_auth_singleton": {
+          "name": "chk_creator_auth_singleton",
+          "value": "\"creator_auth_state\".\"id\" = 1"
+        }
+      },
+      "isRLSEnabled": false
+    },
+    "public.evermore_accounts": {
+      "name": "evermore_accounts",
+      "schema": "",
+      "columns": {
+        "handle": {
+          "name": "handle",
+          "type": "text",
+          "primaryKey": true,
+          "notNull": true
+        },
+        "display_name": {
+          "name": "display_name",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "pass_salt": {
+          "name": "pass_salt",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "pass_hash_hex": {
+          "name": "pass_hash_hex",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        },
+        "updated_at": {
+          "name": "updated_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {},
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {
+        "chk_accounts_handle_fmt": {
+          "name": "chk_accounts_handle_fmt",
+          "value": "\"evermore_accounts\".\"handle\" ~ '^[a-z0-9_-]{2,20}$'"
+        },
+        "chk_accounts_display_len": {
+          "name": "chk_accounts_display_len",
+          "value": "char_length(\"evermore_accounts\".\"display_name\") BETWEEN 1 AND 40"
+        }
+      },
+      "isRLSEnabled": false
+    },
+    "public.evermore_sessions": {
+      "name": "evermore_sessions",
+      "schema": "",
+      "columns": {
+        "token_hash": {
+          "name": "token_hash",
+          "type": "text",
+          "primaryKey": true,
+          "notNull": true
+        },
+        "account_handle": {
+          "name": "account_handle",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "expires_at": {
+          "name": "expires_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {
+        "idx_evermore_sessions_handle": {
+          "name": "idx_evermore_sessions_handle",
+          "columns": [
+            {
+              "expression": "account_handle",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "idx_evermore_sessions_expires": {
+          "name": "idx_evermore_sessions_expires",
+          "columns": [
+            {
+              "expression": "expires_at",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {
+        "evermore_sessions_account_handle_evermore_accounts_handle_fk": {
+          "name": "evermore_sessions_account_handle_evermore_accounts_handle_fk",
+          "tableFrom": "evermore_sessions",
+          "tableTo": "evermore_accounts",
+          "columnsFrom": [
+            "account_handle"
+          ],
+          "columnsTo": [
+            "handle"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {},
+      "isRLSEnabled": false
+    },
+    "public.gift_codes": {
+      "name": "gift_codes",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "text",
+          "primaryKey": true,
+          "notNull": true
+        },
+        "gift_id": {
+          "name": "gift_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "code_type": {
+          "name": "code_type",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'PRIVATE'"
+        },
+        "code_hash": {
+          "name": "code_hash",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "code_preview": {
+          "name": "code_preview",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "intended_recipient_id": {
+          "name": "intended_recipient_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "intended_handle": {
+          "name": "intended_handle",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "usage_limit": {
+          "name": "usage_limit",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "redemption_count": {
+          "name": "redemption_count",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 0
+        },
+        "expires_at": {
+          "name": "expires_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "status": {
+          "name": "status",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'active'"
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        },
+        "revoked_at": {
+          "name": "revoked_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "redeemed_at": {
+          "name": "redeemed_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "redeemed_by_handle": {
+          "name": "redeemed_by_handle",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        }
+      },
+      "indexes": {
+        "idx_gift_codes_gift": {
+          "name": "idx_gift_codes_gift",
+          "columns": [
+            {
+              "expression": "gift_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "idx_gift_codes_status": {
+          "name": "idx_gift_codes_status",
+          "columns": [
+            {
+              "expression": "status",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "code_type",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "idx_gift_codes_intended_handle": {
+          "name": "idx_gift_codes_intended_handle",
+          "columns": [
+            {
+              "expression": "intended_handle",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "where": "\"gift_codes\".\"intended_handle\" IS NOT NULL",
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {
+        "gift_codes_gift_id_gifts_id_fk": {
+          "name": "gift_codes_gift_id_gifts_id_fk",
+          "tableFrom": "gift_codes",
+          "tableTo": "gifts",
+          "columnsFrom": [
+            "gift_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        },
+        "gift_codes_intended_recipient_id_recipients_id_fk": {
+          "name": "gift_codes_intended_recipient_id_recipients_id_fk",
+          "tableFrom": "gift_codes",
+          "tableTo": "recipients",
+          "columnsFrom": [
+            "intended_recipient_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "set null",
+          "onUpdate": "no action"
+        },
+        "gift_codes_intended_handle_evermore_accounts_handle_fk": {
+          "name": "gift_codes_intended_handle_evermore_accounts_handle_fk",
+          "tableFrom": "gift_codes",
+          "tableTo": "evermore_accounts",
+          "columnsFrom": [
+            "intended_handle"
+          ],
+          "columnsTo": [
+            "handle"
+          ],
+          "onDelete": "set null",
+          "onUpdate": "no action"
+        },
+        "gift_codes_redeemed_by_handle_evermore_accounts_handle_fk": {
+          "name": "gift_codes_redeemed_by_handle_evermore_accounts_handle_fk",
+          "tableFrom": "gift_codes",
+          "tableTo": "evermore_accounts",
+          "columnsFrom": [
+            "redeemed_by_handle"
+          ],
+          "columnsTo": [
+            "handle"
+          ],
+          "onDelete": "set null",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {
+        "gift_codes_code_hash_unique": {
+          "name": "gift_codes_code_hash_unique",
+          "nullsNotDistinct": false,
+          "columns": [
+            "code_hash"
+          ]
+        }
+      },
+      "policies": {},
+      "checkConstraints": {
+        "chk_gift_codes_type": {
+          "name": "chk_gift_codes_type",
+          "value": "\"gift_codes\".\"code_type\" IN ('PRIVATE', 'SHARED')"
+        },
+        "chk_gift_codes_usage_pos": {
+          "name": "chk_gift_codes_usage_pos",
+          "value": "\"gift_codes\".\"usage_limit\" IS NULL OR \"gift_codes\".\"usage_limit\" >= 1"
+        },
+        "chk_gift_codes_count_nonneg": {
+          "name": "chk_gift_codes_count_nonneg",
+          "value": "\"gift_codes\".\"redemption_count\" >= 0"
+        },
+        "chk_gift_codes_status": {
+          "name": "chk_gift_codes_status",
+          "value": "\"gift_codes\".\"status\" IN ('active', 'revoked')"
+        },
+        "chk_private_single_use": {
+          "name": "chk_private_single_use",
+          "value": "\"gift_codes\".\"code_type\" <> 'PRIVATE' OR (\"gift_codes\".\"usage_limit\" = 1 AND \"gift_codes\".\"redemption_count\" <= 1)"
+        },
+        "chk_usage_within_limit": {
+          "name": "chk_usage_within_limit",
+          "value": "\"gift_codes\".\"usage_limit\" IS NULL OR \"gift_codes\".\"redemption_count\" <= \"gift_codes\".\"usage_limit\""
+        }
+      },
+      "isRLSEnabled": false
+    },
+    "public.gift_collections": {
+      "name": "gift_collections",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "text",
+          "primaryKey": true,
+          "notNull": true
+        },
+        "account_handle": {
+          "name": "account_handle",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "gift_id": {
+          "name": "gift_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "sender_handle": {
+          "name": "sender_handle",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "sender_display_name": {
+          "name": "sender_display_name",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "item_name": {
+          "name": "item_name",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "item_config": {
+          "name": "item_config",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "packaging_config": {
+          "name": "packaging_config",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "greeting_config": {
+          "name": "greeting_config",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "content_package": {
+          "name": "content_package",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'{}'::jsonb"
+        },
+        "delivery": {
+          "name": "delivery",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'postman'"
+        },
+        "reaction": {
+          "name": "reaction",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "display_slot": {
+          "name": "display_slot",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "delivered_at": {
+          "name": "delivered_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "opened_at": {
+          "name": "opened_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "kept_at": {
+          "name": "kept_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {
+        "idx_gift_collections_account": {
+          "name": "idx_gift_collections_account",
+          "columns": [
+            {
+              "expression": "account_handle",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "kept_at",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {
+        "gift_collections_account_handle_evermore_accounts_handle_fk": {
+          "name": "gift_collections_account_handle_evermore_accounts_handle_fk",
+          "tableFrom": "gift_collections",
+          "tableTo": "evermore_accounts",
+          "columnsFrom": [
+            "account_handle"
+          ],
+          "columnsTo": [
+            "handle"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        },
+        "gift_collections_gift_id_gifts_id_fk": {
+          "name": "gift_collections_gift_id_gifts_id_fk",
+          "tableFrom": "gift_collections",
+          "tableTo": "gifts",
+          "columnsFrom": [
+            "gift_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {
+        "uq_gift_collections_account_gift": {
+          "name": "uq_gift_collections_account_gift",
+          "nullsNotDistinct": false,
+          "columns": [
+            "account_handle",
+            "gift_id"
+          ]
+        }
+      },
+      "policies": {},
+      "checkConstraints": {
+        "chk_gift_collections_reaction": {
+          "name": "chk_gift_collections_reaction",
+          "value": "\"gift_collections\".\"reaction\" IS NULL OR \"gift_collections\".\"reaction\" IN ('aww', 'love', 'so_cute')"
+        }
+      },
+      "isRLSEnabled": false
+    },
+    "public.gift_events": {
+      "name": "gift_events",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "text",
+          "primaryKey": true,
+          "notNull": true
+        },
+        "gift_id": {
+          "name": "gift_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "event": {
+          "name": "event",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "actor_handle": {
+          "name": "actor_handle",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "note": {
+          "name": "note",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "at": {
+          "name": "at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {
+        "idx_gift_events_gift": {
+          "name": "idx_gift_events_gift",
+          "columns": [
+            {
+              "expression": "gift_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "at",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {
+        "gift_events_gift_id_gifts_id_fk": {
+          "name": "gift_events_gift_id_gifts_id_fk",
+          "tableFrom": "gift_events",
+          "tableTo": "gifts",
+          "columnsFrom": [
+            "gift_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {},
+      "isRLSEnabled": false
+    },
+    "public.gift_items": {
+      "name": "gift_items",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "text",
+          "primaryKey": true,
+          "notNull": true
+        },
+        "gift_id": {
+          "name": "gift_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "catalog_id": {
+          "name": "catalog_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "title": {
+          "name": "title",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "description": {
+          "name": "description",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "''"
+        },
+        "config": {
+          "name": "config",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'{}'::jsonb"
+        },
+        "sort_order": {
+          "name": "sort_order",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 0
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {
+        "idx_gift_items_gift": {
+          "name": "idx_gift_items_gift",
+          "columns": [
+            {
+              "expression": "gift_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "sort_order",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {
+        "gift_items_gift_id_gifts_id_fk": {
+          "name": "gift_items_gift_id_gifts_id_fk",
+          "tableFrom": "gift_items",
+          "tableTo": "gifts",
+          "columnsFrom": [
+            "gift_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {
+        "chk_gift_items_title_len": {
+          "name": "chk_gift_items_title_len",
+          "value": "char_length(\"gift_items\".\"title\") BETWEEN 1 AND 80"
+        },
+        "chk_gift_items_desc_len": {
+          "name": "chk_gift_items_desc_len",
+          "value": "char_length(\"gift_items\".\"description\") <= 400"
+        }
+      },
+      "isRLSEnabled": false
+    },
+    "public.gifts": {
+      "name": "gifts",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "text",
+          "primaryKey": true,
+          "notNull": true
+        },
+        "creator_handle": {
+          "name": "creator_handle",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "creator_display_name": {
+          "name": "creator_display_name",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "recipient_id": {
+          "name": "recipient_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "intended_recipient_handle": {
+          "name": "intended_recipient_handle",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "intended_recipient_display_name": {
+          "name": "intended_recipient_display_name",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "intended_recipient_label": {
+          "name": "intended_recipient_label",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'Dear Friend'"
+        },
+        "claimed_recipient_handle": {
+          "name": "claimed_recipient_handle",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "claimed_recipient_display_name": {
+          "name": "claimed_recipient_display_name",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "recipient_mode": {
+          "name": "recipient_mode",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'invite'"
+        },
+        "item_name": {
+          "name": "item_name",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "item_config": {
+          "name": "item_config",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "packaging_config": {
+          "name": "packaging_config",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "greeting_config": {
+          "name": "greeting_config",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "content_package": {
+          "name": "content_package",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'{}'::jsonb"
+        },
+        "delivery_presentation": {
+          "name": "delivery_presentation",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'postman'"
+        },
+        "status": {
+          "name": "status",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'preparing'"
+        },
+        "is_published": {
+          "name": "is_published",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true,
+          "default": false
+        },
+        "reaction": {
+          "name": "reaction",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "kept_in_collection": {
+          "name": "kept_in_collection",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true,
+          "default": false
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        },
+        "updated_at": {
+          "name": "updated_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        },
+        "finalized_at": {
+          "name": "finalized_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "sent_confirmed_at": {
+          "name": "sent_confirmed_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "redeemed_at": {
+          "name": "redeemed_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "delivered_at": {
+          "name": "delivered_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "opened_at": {
+          "name": "opened_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "kept_at": {
+          "name": "kept_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        }
+      },
+      "indexes": {
+        "idx_gifts_creator": {
+          "name": "idx_gifts_creator",
+          "columns": [
+            {
+              "expression": "creator_handle",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "updated_at",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "idx_gifts_intended": {
+          "name": "idx_gifts_intended",
+          "columns": [
+            {
+              "expression": "intended_recipient_handle",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "where": "\"gifts\".\"intended_recipient_handle\" IS NOT NULL",
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "idx_gifts_claimed": {
+          "name": "idx_gifts_claimed",
+          "columns": [
+            {
+              "expression": "claimed_recipient_handle",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "where": "\"gifts\".\"claimed_recipient_handle\" IS NOT NULL",
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "idx_gifts_status": {
+          "name": "idx_gifts_status",
+          "columns": [
+            {
+              "expression": "status",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {
+        "gifts_creator_handle_evermore_accounts_handle_fk": {
+          "name": "gifts_creator_handle_evermore_accounts_handle_fk",
+          "tableFrom": "gifts",
+          "tableTo": "evermore_accounts",
+          "columnsFrom": [
+            "creator_handle"
+          ],
+          "columnsTo": [
+            "handle"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        },
+        "gifts_recipient_id_recipients_id_fk": {
+          "name": "gifts_recipient_id_recipients_id_fk",
+          "tableFrom": "gifts",
+          "tableTo": "recipients",
+          "columnsFrom": [
+            "recipient_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "set null",
+          "onUpdate": "no action"
+        },
+        "gifts_intended_recipient_handle_evermore_accounts_handle_fk": {
+          "name": "gifts_intended_recipient_handle_evermore_accounts_handle_fk",
+          "tableFrom": "gifts",
+          "tableTo": "evermore_accounts",
+          "columnsFrom": [
+            "intended_recipient_handle"
+          ],
+          "columnsTo": [
+            "handle"
+          ],
+          "onDelete": "set null",
+          "onUpdate": "no action"
+        },
+        "gifts_claimed_recipient_handle_evermore_accounts_handle_fk": {
+          "name": "gifts_claimed_recipient_handle_evermore_accounts_handle_fk",
+          "tableFrom": "gifts",
+          "tableTo": "evermore_accounts",
+          "columnsFrom": [
+            "claimed_recipient_handle"
+          ],
+          "columnsTo": [
+            "handle"
+          ],
+          "onDelete": "set null",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {
+        "chk_gifts_recipient_mode": {
+          "name": "chk_gifts_recipient_mode",
+          "value": "\"gifts\".\"recipient_mode\" IN ('existing', 'invite')"
+        },
+        "chk_gifts_delivery": {
+          "name": "chk_gifts_delivery",
+          "value": "\"gifts\".\"delivery_presentation\" IN ('postman', 'express', 'santa_sleigh')"
+        },
+        "chk_gifts_status": {
+          "name": "chk_gifts_status",
+          "value": "\"gifts\".\"status\" IN ('preparing', 'ready', 'sent', 'delivered', 'opened', 'kept')"
+        },
+        "chk_gifts_reaction": {
+          "name": "chk_gifts_reaction",
+          "value": "\"gifts\".\"reaction\" IS NULL OR \"gifts\".\"reaction\" IN ('aww', 'love', 'so_cute')"
+        }
+      },
+      "isRLSEnabled": false
+    },
+    "public.legacy_gift_codes": {
+      "name": "legacy_gift_codes",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "text",
+          "primaryKey": true,
+          "notNull": true
+        },
+        "code_hash": {
+          "name": "code_hash",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "code_preview": {
+          "name": "code_preview",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "type": {
+          "name": "type",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "recipient_name": {
+          "name": "recipient_name",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "gift_name": {
+          "name": "gift_name",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "gift_description": {
+          "name": "gift_description",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "gift_color": {
+          "name": "gift_color",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "ribbon_color": {
+          "name": "ribbon_color",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "letter_text": {
+          "name": "letter_text",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "single_use": {
+          "name": "single_use",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true,
+          "default": true
+        },
+        "redeemed": {
+          "name": "redeemed",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true,
+          "default": false
+        },
+        "redeemed_at": {
+          "name": "redeemed_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "redeemed_by": {
+          "name": "redeemed_by",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "expires_at": {
+          "name": "expires_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "revoked": {
+          "name": "revoked",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true,
+          "default": false
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        },
+        "updated_at": {
+          "name": "updated_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {
+        "idx_legacy_gift_codes_type": {
+          "name": "idx_legacy_gift_codes_type",
+          "columns": [
+            {
+              "expression": "type",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {},
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {
+        "legacy_gift_codes_code_hash_unique": {
+          "name": "legacy_gift_codes_code_hash_unique",
+          "nullsNotDistinct": false,
+          "columns": [
+            "code_hash"
+          ]
+        }
+      },
+      "policies": {},
+      "checkConstraints": {
+        "chk_legacy_code_type": {
+          "name": "chk_legacy_code_type",
+          "value": "\"legacy_gift_codes\".\"type\" IN ('santa', 'tree')"
+        }
+      },
+      "isRLSEnabled": false
+    },
+    "public.letters": {
+      "name": "letters",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "text",
+          "primaryKey": true,
+          "notNull": true
+        },
+        "gift_id": {
+          "name": "gift_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "owner_handle": {
+          "name": "owner_handle",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "recipient_handle": {
+          "name": "recipient_handle",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "title": {
+          "name": "title",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "body": {
+          "name": "body",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "card_style": {
+          "name": "card_style",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'classic_letter'"
+        },
+        "ink_color": {
+          "name": "ink_color",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'#2c1914'"
+        },
+        "is_private": {
+          "name": "is_private",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true,
+          "default": true
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        },
+        "updated_at": {
+          "name": "updated_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {
+        "idx_letters_gift": {
+          "name": "idx_letters_gift",
+          "columns": [
+            {
+              "expression": "gift_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "idx_letters_owner": {
+          "name": "idx_letters_owner",
+          "columns": [
+            {
+              "expression": "owner_handle",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "idx_letters_recipient": {
+          "name": "idx_letters_recipient",
+          "columns": [
+            {
+              "expression": "recipient_handle",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "where": "\"letters\".\"recipient_handle\" IS NOT NULL",
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {
+        "letters_gift_id_gifts_id_fk": {
+          "name": "letters_gift_id_gifts_id_fk",
+          "tableFrom": "letters",
+          "tableTo": "gifts",
+          "columnsFrom": [
+            "gift_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        },
+        "letters_owner_handle_evermore_accounts_handle_fk": {
+          "name": "letters_owner_handle_evermore_accounts_handle_fk",
+          "tableFrom": "letters",
+          "tableTo": "evermore_accounts",
+          "columnsFrom": [
+            "owner_handle"
+          ],
+          "columnsTo": [
+            "handle"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        },
+        "letters_recipient_handle_evermore_accounts_handle_fk": {
+          "name": "letters_recipient_handle_evermore_accounts_handle_fk",
+          "tableFrom": "letters",
+          "tableTo": "evermore_accounts",
+          "columnsFrom": [
+            "recipient_handle"
+          ],
+          "columnsTo": [
+            "handle"
+          ],
+          "onDelete": "set null",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {
+        "chk_letters_title_len": {
+          "name": "chk_letters_title_len",
+          "value": "char_length(\"letters\".\"title\") BETWEEN 1 AND 80"
+        },
+        "chk_letters_body_len": {
+          "name": "chk_letters_body_len",
+          "value": "char_length(\"letters\".\"body\") BETWEEN 1 AND 4000"
+        }
+      },
+      "isRLSEnabled": false
+    },
+    "public.mailbox_gifts": {
+      "name": "mailbox_gifts",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "text",
+          "primaryKey": true,
+          "notNull": true
+        },
+        "recipient_handle": {
+          "name": "recipient_handle",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "sender_handle": {
+          "name": "sender_handle",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "sender_name": {
+          "name": "sender_name",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "gift_type_id": {
+          "name": "gift_type_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "gift_name": {
+          "name": "gift_name",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "description": {
+          "name": "description",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "note": {
+          "name": "note",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "wrap_color": {
+          "name": "wrap_color",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "ribbon_color": {
+          "name": "ribbon_color",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "unwrapped": {
+          "name": "unwrapped",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true,
+          "default": false
+        },
+        "unwrapped_at": {
+          "name": "unwrapped_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {
+        "idx_mailbox_gifts_recipient": {
+          "name": "idx_mailbox_gifts_recipient",
+          "columns": [
+            {
+              "expression": "recipient_handle",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "created_at",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {
+        "mailbox_gifts_recipient_handle_evermore_accounts_handle_fk": {
+          "name": "mailbox_gifts_recipient_handle_evermore_accounts_handle_fk",
+          "tableFrom": "mailbox_gifts",
+          "tableTo": "evermore_accounts",
+          "columnsFrom": [
+            "recipient_handle"
+          ],
+          "columnsTo": [
+            "handle"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {},
+      "isRLSEnabled": false
+    },
+    "public.mailbox_letters": {
+      "name": "mailbox_letters",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "text",
+          "primaryKey": true,
+          "notNull": true
+        },
+        "recipient_handle": {
+          "name": "recipient_handle",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "sender_handle": {
+          "name": "sender_handle",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "sender_name": {
+          "name": "sender_name",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "subject": {
+          "name": "subject",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "body": {
+          "name": "body",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "seal_color": {
+          "name": "seal_color",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'#9c1722'"
+        },
+        "read": {
+          "name": "read",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true,
+          "default": false
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {
+        "idx_mailbox_letters_recipient": {
+          "name": "idx_mailbox_letters_recipient",
+          "columns": [
+            {
+              "expression": "recipient_handle",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "created_at",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {
+        "mailbox_letters_recipient_handle_evermore_accounts_handle_fk": {
+          "name": "mailbox_letters_recipient_handle_evermore_accounts_handle_fk",
+          "tableFrom": "mailbox_letters",
+          "tableTo": "evermore_accounts",
+          "columnsFrom": [
+            "recipient_handle"
+          ],
+          "columnsTo": [
+            "handle"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {},
+      "isRLSEnabled": false
+    },
+    "public.mailbox_send_dedupes": {
+      "name": "mailbox_send_dedupes",
+      "schema": "",
+      "columns": {
+        "dedupe_key": {
+          "name": "dedupe_key",
+          "type": "text",
+          "primaryKey": true,
+          "notNull": true
+        },
+        "payload": {
+          "name": "payload",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {
+        "idx_mailbox_dedupes_created": {
+          "name": "idx_mailbox_dedupes_created",
+          "columns": [
+            {
+              "expression": "created_at",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {},
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {},
+      "isRLSEnabled": false
+    },
+    "public.memories": {
+      "name": "memories",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "text",
+          "primaryKey": true,
+          "notNull": true
+        },
+        "gift_id": {
+          "name": "gift_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "owner_handle": {
+          "name": "owner_handle",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "recipient_handle": {
+          "name": "recipient_handle",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "title": {
+          "name": "title",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "caption": {
+          "name": "caption",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "''"
+        },
+        "memory_date": {
+          "name": "memory_date",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "''"
+        },
+        "media_url": {
+          "name": "media_url",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "''"
+        },
+        "is_private": {
+          "name": "is_private",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true,
+          "default": true
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        },
+        "updated_at": {
+          "name": "updated_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {
+        "idx_memories_gift": {
+          "name": "idx_memories_gift",
+          "columns": [
+            {
+              "expression": "gift_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "idx_memories_owner": {
+          "name": "idx_memories_owner",
+          "columns": [
+            {
+              "expression": "owner_handle",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "idx_memories_recipient": {
+          "name": "idx_memories_recipient",
+          "columns": [
+            {
+              "expression": "recipient_handle",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "where": "\"memories\".\"recipient_handle\" IS NOT NULL",
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {
+        "memories_gift_id_gifts_id_fk": {
+          "name": "memories_gift_id_gifts_id_fk",
+          "tableFrom": "memories",
+          "tableTo": "gifts",
+          "columnsFrom": [
+            "gift_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        },
+        "memories_owner_handle_evermore_accounts_handle_fk": {
+          "name": "memories_owner_handle_evermore_accounts_handle_fk",
+          "tableFrom": "memories",
+          "tableTo": "evermore_accounts",
+          "columnsFrom": [
+            "owner_handle"
+          ],
+          "columnsTo": [
+            "handle"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        },
+        "memories_recipient_handle_evermore_accounts_handle_fk": {
+          "name": "memories_recipient_handle_evermore_accounts_handle_fk",
+          "tableFrom": "memories",
+          "tableTo": "evermore_accounts",
+          "columnsFrom": [
+            "recipient_handle"
+          ],
+          "columnsTo": [
+            "handle"
+          ],
+          "onDelete": "set null",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {
+        "chk_memories_title_len": {
+          "name": "chk_memories_title_len",
+          "value": "char_length(\"memories\".\"title\") BETWEEN 1 AND 80"
+        },
+        "chk_memories_caption_len": {
+          "name": "chk_memories_caption_len",
+          "value": "char_length(\"memories\".\"caption\") <= 1200"
+        },
+        "chk_memories_media_len": {
+          "name": "chk_memories_media_len",
+          "value": "char_length(\"memories\".\"media_url\") <= 500"
+        }
+      },
+      "isRLSEnabled": false
+    },
+    "public.owner_sessions": {
+      "name": "owner_sessions",
+      "schema": "",
+      "columns": {
+        "token_hash": {
+          "name": "token_hash",
+          "type": "text",
+          "primaryKey": true,
+          "notNull": true
+        },
+        "expires_at": {
+          "name": "expires_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {
+        "idx_owner_sessions_expires": {
+          "name": "idx_owner_sessions_expires",
+          "columns": [
+            {
+              "expression": "expires_at",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {},
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {},
+      "isRLSEnabled": false
+    },
+    "public.owner_submissions": {
+      "name": "owner_submissions",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "text",
+          "primaryKey": true,
+          "notNull": true
+        },
+        "sender_name": {
+          "name": "sender_name",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "anonymous": {
+          "name": "anonymous",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true,
+          "default": false
+        },
+        "kind": {
+          "name": "kind",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'letter'"
+        },
+        "subject": {
+          "name": "subject",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "message": {
+          "name": "message",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "item_name": {
+          "name": "item_name",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "status": {
+          "name": "status",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'unread'"
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        },
+        "updated_at": {
+          "name": "updated_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {
+        "idx_owner_submissions_created": {
+          "name": "idx_owner_submissions_created",
+          "columns": [
+            {
+              "expression": "created_at",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {},
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {
+        "chk_owner_sub_kind": {
+          "name": "chk_owner_sub_kind",
+          "value": "\"owner_submissions\".\"kind\" IN ('letter', 'wish', 'gift', 'keepsake')"
+        },
+        "chk_owner_sub_status": {
+          "name": "chk_owner_sub_status",
+          "value": "\"owner_submissions\".\"status\" IN ('unread', 'accepted', 'archived')"
+        },
+        "chk_owner_sub_msg_len": {
+          "name": "chk_owner_sub_msg_len",
+          "value": "char_length(\"owner_submissions\".\"message\") BETWEEN 1 AND 1000"
+        }
+      },
+      "isRLSEnabled": false
+    },
+    "public.rate_limit_events": {
+      "name": "rate_limit_events",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "serial",
+          "primaryKey": true,
+          "notNull": true
+        },
+        "bucket_key": {
+          "name": "bucket_key",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {
+        "idx_rate_limit_bucket_time": {
+          "name": "idx_rate_limit_bucket_time",
+          "columns": [
+            {
+              "expression": "bucket_key",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "created_at",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {},
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {},
+      "isRLSEnabled": false
+    },
+    "public.recipients": {
+      "name": "recipients",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "text",
+          "primaryKey": true,
+          "notNull": true
+        },
+        "creator_handle": {
+          "name": "creator_handle",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "account_handle": {
+          "name": "account_handle",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "display_name": {
+          "name": "display_name",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "relationship": {
+          "name": "relationship",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "''"
+        },
+        "private_notes": {
+          "name": "private_notes",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "''"
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        },
+        "updated_at": {
+          "name": "updated_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {
+        "idx_recipients_creator": {
+          "name": "idx_recipients_creator",
+          "columns": [
+            {
+              "expression": "creator_handle",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "idx_recipients_account": {
+          "name": "idx_recipients_account",
+          "columns": [
+            {
+              "expression": "account_handle",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "where": "\"recipients\".\"account_handle\" IS NOT NULL",
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "idx_recipients_creator_account_uniq": {
+          "name": "idx_recipients_creator_account_uniq",
+          "columns": [
+            {
+              "expression": "creator_handle",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "account_handle",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": true,
+          "where": "\"recipients\".\"account_handle\" IS NOT NULL",
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {
+        "recipients_creator_handle_evermore_accounts_handle_fk": {
+          "name": "recipients_creator_handle_evermore_accounts_handle_fk",
+          "tableFrom": "recipients",
+          "tableTo": "evermore_accounts",
+          "columnsFrom": [
+            "creator_handle"
+          ],
+          "columnsTo": [
+            "handle"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        },
+        "recipients_account_handle_evermore_accounts_handle_fk": {
+          "name": "recipients_account_handle_evermore_accounts_handle_fk",
+          "tableFrom": "recipients",
+          "tableTo": "evermore_accounts",
+          "columnsFrom": [
+            "account_handle"
+          ],
+          "columnsTo": [
+            "handle"
+          ],
+          "onDelete": "set null",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {
+        "chk_recipients_display_len": {
+          "name": "chk_recipients_display_len",
+          "value": "char_length(\"recipients\".\"display_name\") BETWEEN 1 AND 60"
+        },
+        "chk_recipients_rel_len": {
+          "name": "chk_recipients_rel_len",
+          "value": "char_length(\"recipients\".\"relationship\") <= 60"
+        },
+        "chk_recipients_notes_len": {
+          "name": "chk_recipients_notes_len",
+          "value": "char_length(\"recipients\".\"private_notes\") <= 600"
+        }
+      },
+      "isRLSEnabled": false
+    },
+    "public.redemption_history": {
+      "name": "redemption_history",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "text",
+          "primaryKey": true,
+          "notNull": true
+        },
+        "gift_code_id": {
+          "name": "gift_code_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "gift_id": {
+          "name": "gift_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "account_handle": {
+          "name": "account_handle",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "code_type": {
+          "name": "code_type",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "redeemed_at": {
+          "name": "redeemed_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        },
+        "opened_at": {
+          "name": "opened_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "reaction": {
+          "name": "reaction",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "kept_at": {
+          "name": "kept_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        }
+      },
+      "indexes": {
+        "idx_redemption_history_gift": {
+          "name": "idx_redemption_history_gift",
+          "columns": [
+            {
+              "expression": "gift_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "redeemed_at",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "idx_redemption_history_account": {
+          "name": "idx_redemption_history_account",
+          "columns": [
+            {
+              "expression": "account_handle",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "redeemed_at",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {
+        "redemption_history_gift_code_id_gift_codes_id_fk": {
+          "name": "redemption_history_gift_code_id_gift_codes_id_fk",
+          "tableFrom": "redemption_history",
+          "tableTo": "gift_codes",
+          "columnsFrom": [
+            "gift_code_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        },
+        "redemption_history_gift_id_gifts_id_fk": {
+          "name": "redemption_history_gift_id_gifts_id_fk",
+          "tableFrom": "redemption_history",
+          "tableTo": "gifts",
+          "columnsFrom": [
+            "gift_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        },
+        "redemption_history_account_handle_evermore_accounts_handle_fk": {
+          "name": "redemption_history_account_handle_evermore_accounts_handle_fk",
+          "tableFrom": "redemption_history",
+          "tableTo": "evermore_accounts",
+          "columnsFrom": [
+            "account_handle"
+          ],
+          "columnsTo": [
+            "handle"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {
+        "uq_redemption_code_account": {
+          "name": "uq_redemption_code_account",
+          "nullsNotDistinct": false,
+          "columns": [
+            "gift_code_id",
+            "account_handle"
+          ]
+        },
+        "uq_redemption_gift_account": {
+          "name": "uq_redemption_gift_account",
+          "nullsNotDistinct": false,
+          "columns": [
+            "gift_id",
+            "account_handle"
+          ]
+        }
+      },
+      "policies": {},
+      "checkConstraints": {
+        "chk_redemption_code_type": {
+          "name": "chk_redemption_code_type",
+          "value": "\"redemption_history\".\"code_type\" IN ('PRIVATE', 'SHARED')"
+        },
+        "chk_redemption_reaction": {
+          "name": "chk_redemption_reaction",
+          "value": "\"redemption_history\".\"reaction\" IS NULL OR \"redemption_history\".\"reaction\" IN ('aww', 'love', 'so_cute')"
+        }
+      },
+      "isRLSEnabled": false
+    },
+    "public.thank_you_letters": {
+      "name": "thank_you_letters",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "text",
+          "primaryKey": true,
+          "notNull": true
+        },
+        "gift_id": {
+          "name": "gift_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "from_handle": {
+          "name": "from_handle",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "from_display_name": {
+          "name": "from_display_name",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "to_handle": {
+          "name": "to_handle",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "message": {
+          "name": "message",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "card_style": {
+          "name": "card_style",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'classic_letter'"
+        },
+        "ink_color": {
+          "name": "ink_color",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'#2c1914'"
+        },
+        "read_by_creator": {
+          "name": "read_by_creator",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true,
+          "default": false
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        },
+        "updated_at": {
+          "name": "updated_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {
+        "idx_thank_you_to": {
+          "name": "idx_thank_you_to",
+          "columns": [
+            {
+              "expression": "to_handle",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "created_at",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {
+        "thank_you_letters_gift_id_gifts_id_fk": {
+          "name": "thank_you_letters_gift_id_gifts_id_fk",
+          "tableFrom": "thank_you_letters",
+          "tableTo": "gifts",
+          "columnsFrom": [
+            "gift_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        },
+        "thank_you_letters_from_handle_evermore_accounts_handle_fk": {
+          "name": "thank_you_letters_from_handle_evermore_accounts_handle_fk",
+          "tableFrom": "thank_you_letters",
+          "tableTo": "evermore_accounts",
+          "columnsFrom": [
+            "from_handle"
+          ],
+          "columnsTo": [
+            "handle"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        },
+        "thank_you_letters_to_handle_evermore_accounts_handle_fk": {
+          "name": "thank_you_letters_to_handle_evermore_accounts_handle_fk",
+          "tableFrom": "thank_you_letters",
+          "tableTo": "evermore_accounts",
+          "columnsFrom": [
+            "to_handle"
+          ],
+          "columnsTo": [
+            "handle"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {
+        "uq_thank_you_gift_sender": {
+          "name": "uq_thank_you_gift_sender",
+          "nullsNotDistinct": false,
+          "columns": [
+            "gift_id",
+            "from_handle"
+          ]
+        }
+      },
+      "policies": {},
+      "checkConstraints": {
+        "chk_thank_you_msg_len": {
+          "name": "chk_thank_you_msg_len",
+          "value": "char_length(\"thank_you_letters\".\"message\") BETWEEN 1 AND 1200"
+        }
+      },
+      "isRLSEnabled": false
+    },
+    "public.users": {
+      "name": "users",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "serial",
+          "primaryKey": true,
+          "notNull": true
+        },
+        "uid": {
+          "name": "uid",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "email": {
+          "name": "email",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "account_handle": {
+          "name": "account_handle",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        },
+        "updated_at": {
+          "name": "updated_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {
+        "users_account_handle_evermore_accounts_handle_fk": {
+          "name": "users_account_handle_evermore_accounts_handle_fk",
+          "tableFrom": "users",
+          "tableTo": "evermore_accounts",
+          "columnsFrom": [
+            "account_handle"
+          ],
+          "columnsTo": [
+            "handle"
+          ],
+          "onDelete": "set null",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {
+        "users_uid_unique": {
+          "name": "users_uid_unique",
+          "nullsNotDistinct": false,
+          "columns": [
+            "uid"
+          ]
+        }
+      },
+      "policies": {},
+      "checkConstraints": {},
+      "isRLSEnabled": false
+    }
+  },
+  "enums": {},
+  "schemas": {},
+  "sequences": {},
+  "roles": {},
+  "policies": {},
+  "views": {},
+  "_meta": {
+    "columns": {},
+    "schemas": {},
+    "tables": {}
+  }
+}

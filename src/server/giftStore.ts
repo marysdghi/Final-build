@@ -2,41 +2,74 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import {
-  BoxStyleId,
   CardStyleId,
-  createDefaultGreetingConfig,
-  createDefaultItemConfig,
-  createDefaultPackagingConfig,
-  DeliveryPresentationId,
+  createDefaultContentPackage,
   formatGiftCodeForDisplay,
   getCatalogItem,
+  GiftCodeStatus,
+  GiftCodeSummary,
+  GiftCodeType,
   GiftCollectionEntry,
+  GiftContentPackage,
   GiftEventRecord,
   GiftGreetingConfig,
   GiftItemConfig,
-  GiftItemTypeId,
+  GiftLetterEntry,
   GiftLifecycleStatus,
+  GiftMemoryEntry,
   GiftPackagingConfig,
   GiftPublicSnapshot,
   GiftReactionId,
+  GiftRecipientProfile,
   GiftThankYouRecord,
   normalizeGiftCodeInput,
-  PaperPatternId,
+  RedemptionHistoryEntry,
   sanitizeHexColor,
-  WaxSealId,
-  WrapAddonId,
-  BowStyleId,
-  GIFT_CATALOG,
-  BOX_STYLES,
-  PAPER_PATTERNS,
-  BOW_STYLES,
-  WRAP_ADDONS,
-  WAX_SEAL_STYLES,
-  CARD_STYLES,
-  DELIVERY_PRESENTATIONS,
+  DeliveryPresentationId,
 } from '../game/personalizedGifts';
+import {
+  clampStr,
+  generateGiftCode,
+  hashGiftCode,
+  hashPassphrase,
+  hashToken,
+  isDeprecatedLegacyPasscode,
+  maskGiftCode,
+  normalizeHandle,
+  sanitizeCardStyle,
+  sanitizeContentPackage,
+  sanitizeDelivery,
+  sanitizeGreetingConfig,
+  sanitizeItemConfig,
+  sanitizeOptionalIsoDate,
+  sanitizePackagingConfig,
+  sanitizeSafeMediaUrl,
+  timingSafeEqualString,
+  verifyPassphraseHash,
+} from './giftSanitizers';
+import {
+  ActorSession,
+  CodePreviewResult,
+  CreatorAuthStatus,
+  GiftRegistryExport,
+  GiftStorageAdapter,
+  IssueCodeInput,
+  IssuedCodeResult,
+  StorageHealth,
+  StoreError,
+  UpsertGiftInput,
+} from './giftStorageAdapter';
 
-const CODE_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'; // 32 chars (5 bits/char => 16 chars = 80 bits)
+export {
+  StoreError,
+  normalizeHandle,
+  hashPassphrase,
+  hashToken,
+  generateGiftCode,
+  hashGiftCode,
+  maskGiftCode,
+  timingSafeEqualString,
+};
 
 export interface PersistedAccount {
   handle: string;
@@ -55,8 +88,15 @@ export interface PersistedSession {
 export interface PersistedGiftCredential {
   id: string;
   giftId: string;
+  codeType: GiftCodeType;
   codeHash: string;
   codePreview: string;
+  intendedRecipientId: string | null;
+  intendedHandle: string | null;
+  usageLimit: number | null;
+  redemptionCount: number;
+  expiresAt: string | null;
+  status: GiftCodeStatus;
   createdAt: string;
   revokedAt: string | null;
   redeemedAt: string | null;
@@ -67,6 +107,7 @@ export interface PersistedGiftRecord {
   id: string;
   creatorHandle: string;
   creatorDisplayName: string;
+  recipientId: string | null;
   intendedRecipientHandle: string | null;
   intendedRecipientDisplayName: string | null;
   intendedRecipientLabel: string;
@@ -77,8 +118,10 @@ export interface PersistedGiftRecord {
   itemName: string;
   packaging: GiftPackagingConfig;
   greeting: GiftGreetingConfig;
+  contentPackage: GiftContentPackage;
   delivery: DeliveryPresentationId;
   status: GiftLifecycleStatus;
+  isPublished: boolean;
   reaction: GiftReactionId | null;
   keptInCollection: boolean;
   createdAt: string;
@@ -130,17 +173,25 @@ export interface PersistedDatabase {
   accounts: PersistedAccount[];
   sessions: PersistedSession[];
   creatorAuth: PersistedCreatorAuth;
+  recipients: GiftRecipientProfile[];
   gifts: PersistedGiftRecord[];
   giftCredentials: PersistedGiftCredential[];
+  redemptionHistory: RedemptionHistoryEntry[];
   giftEvents: GiftEventRecord[];
+  letters: GiftLetterEntry[];
+  memories: GiftMemoryEntry[];
   thankYouLetters: GiftThankYouRecord[];
   collection: GiftCollectionEntry[];
   mailboxLetters: PersistedMailboxLetter[];
   mailboxGifts: PersistedMailboxGift[];
 }
 
+export function verifyPassphrase(passphrase: string, account: PersistedAccount): boolean {
+  return verifyPassphraseHash(passphrase, account.salt, account.passHashHex);
+}
+
 const DEFAULT_DB = (): PersistedDatabase => ({
-  version: 1,
+  version: 2,
   accounts: [],
   sessions: [],
   creatorAuth: {
@@ -148,153 +199,18 @@ const DEFAULT_DB = (): PersistedDatabase => ({
     claimedAt: null,
     unlockedHandles: [],
   },
+  recipients: [],
   gifts: [],
   giftCredentials: [],
+  redemptionHistory: [],
   giftEvents: [],
+  letters: [],
+  memories: [],
   thankYouLetters: [],
   collection: [],
   mailboxLetters: [],
   mailboxGifts: [],
 });
-
-export function normalizeHandle(raw: string): string {
-  return raw.trim().toLowerCase().replace(/[^a-z0-9_-]/g, '');
-}
-
-export function hashPassphrase(passphrase: string, salt: string): string {
-  return crypto.scryptSync(passphrase, salt, 32).toString('hex');
-}
-
-export function verifyPassphrase(passphrase: string, account: PersistedAccount): boolean {
-  const actual = Buffer.from(hashPassphrase(passphrase, account.salt), 'hex');
-  const expected = Buffer.from(account.passHashHex, 'hex');
-  if (actual.length !== expected.length) return false;
-  return crypto.timingSafeEqual(actual, expected);
-}
-
-export function hashToken(rawToken: string): string {
-  return crypto.createHash('sha256').update(rawToken).digest('hex');
-}
-
-export function generateGiftCode(): { normalized: string; display: string } {
-  const bytes = crypto.randomBytes(16);
-  let normalized = '';
-  for (let i = 0; i < 16; i++) {
-    // 256 is an exact multiple of 32 — zero modulo bias!
-    normalized += CODE_ALPHABET[bytes[i] % CODE_ALPHABET.length];
-  }
-  return { normalized, display: formatGiftCodeForDisplay(normalized) };
-}
-
-export function hashGiftCode(raw: string, pepper?: string): string {
-  const normalized = normalizeGiftCodeInput(raw);
-  if (pepper && pepper.length > 0) {
-    return crypto.createHmac('sha256', pepper).update(normalized).digest('hex');
-  }
-  return crypto.createHash('sha256').update(normalized).digest('hex');
-}
-
-export function maskGiftCode(normalized: string): string {
-  const c = normalizeGiftCodeInput(normalized);
-  const tail = c.length >= 4 ? c.slice(-4) : '••••';
-  return `EVMR-••••-••••-${tail}`;
-}
-
-export function timingSafeEqualString(a: string, b: string): boolean {
-  const ha = crypto.createHash('sha256').update(a).digest();
-  const hb = crypto.createHash('sha256').update(b).digest();
-  return crypto.timingSafeEqual(ha, hb);
-}
-
-function clampStr(raw: unknown, maxLen: number, preserveNewlines = false): string {
-  if (typeof raw !== 'string') return '';
-  let s = raw.replace(/\r\n/g, '\n').replace(/\r/g, '\n');
-  if (!preserveNewlines) s = s.replace(/\s+/g, ' ');
-  return s.trim().slice(0, maxLen);
-}
-
-function sanitizeItemConfig(raw: unknown): GiftItemConfig {
-  const r = (raw && typeof raw === 'object' ? raw : {}) as Partial<GiftItemConfig>;
-  const validCat = GIFT_CATALOG.some((c) => c.id === r.catalogId)
-    ? (r.catalogId as GiftItemTypeId)
-    : 'snow_globe';
-  const def = createDefaultItemConfig(validCat);
-  const meta = getCatalogItem(validCat);
-  const pattern =
-    typeof r.pattern === 'string' && meta.patterns.some((p) => p.id === r.pattern)
-      ? r.pattern
-      : def.pattern;
-  const accessory =
-    typeof r.accessory === 'string' && meta.accessories.some((a) => a.id === r.accessory)
-      ? r.accessory
-      : def.accessory;
-  const bundleAddon = ['none', 'hot_cocoa_sachet', 'pine_candle', 'cinnamon_charm'].includes(String(r.bundleAddon))
-    ? (r.bundleAddon as GiftItemConfig['bundleAddon'])
-    : 'none';
-  return {
-    catalogId: validCat,
-    primaryColor: sanitizeHexColor(r.primaryColor, def.primaryColor),
-    accentColor: sanitizeHexColor(r.accentColor, def.accentColor),
-    secondaryColor: sanitizeHexColor(r.secondaryColor, def.secondaryColor),
-    pattern,
-    accessory,
-    engraving: clampStr(r.engraving, 24, false),
-    includeMiniCard: r.includeMiniCard !== false,
-    bundleAddon,
-  };
-}
-
-function sanitizePackagingConfig(raw: unknown): GiftPackagingConfig {
-  const r = (raw && typeof raw === 'object' ? raw : {}) as Partial<GiftPackagingConfig>;
-  const def = createDefaultPackagingConfig();
-  return {
-    boxStyle: BOX_STYLES.some((b) => b.id === r.boxStyle) ? (r.boxStyle as BoxStyleId) : def.boxStyle,
-    paperColor: sanitizeHexColor(r.paperColor, def.paperColor),
-    paperPattern: PAPER_PATTERNS.some((p) => p.id === r.paperPattern)
-      ? (r.paperPattern as PaperPatternId)
-      : def.paperPattern,
-    ribbonColor: sanitizeHexColor(r.ribbonColor, def.ribbonColor),
-    bowStyle: BOW_STYLES.some((b) => b.id === r.bowStyle) ? (r.bowStyle as BowStyleId) : def.bowStyle,
-    addon: WRAP_ADDONS.some((a) => a.id === r.addon) ? (r.addon as WrapAddonId) : def.addon,
-    waxSeal: WAX_SEAL_STYLES.some((w) => w.id === r.waxSeal) ? (r.waxSeal as WaxSealId) : def.waxSeal,
-    waxSealColor: sanitizeHexColor(r.waxSealColor, def.waxSealColor),
-    tagText: clampStr(r.tagText, 32, false) || def.tagText,
-  };
-}
-
-function sanitizeGreetingConfig(raw: unknown): GiftGreetingConfig {
-  const r = (raw && typeof raw === 'object' ? raw : {}) as Partial<GiftGreetingConfig>;
-  const def = createDefaultGreetingConfig();
-  const cardStyle = CARD_STYLES.some((c) => c.id === r.cardStyle)
-    ? (r.cardStyle as CardStyleId)
-    : def.cardStyle;
-  return {
-    cardStyle,
-    recipientLabel: clampStr(r.recipientLabel, 40, false),
-    yearLabel: clampStr(r.yearLabel, 12, false) || def.yearLabel,
-    headline: clampStr(r.headline, 72, false) || def.headline,
-    message: clampStr(r.message, 1200, true),
-    inkColor: sanitizeHexColor(r.inkColor, def.inkColor),
-    accentColor: sanitizeHexColor(r.accentColor, def.accentColor),
-    signature: clampStr(r.signature, 40, false),
-  };
-}
-
-function sanitizeDelivery(raw: unknown): DeliveryPresentationId {
-  return DELIVERY_PRESENTATIONS.some((d) => d.id === raw)
-    ? (raw as DeliveryPresentationId)
-    : 'postman';
-}
-
-export class StoreError extends Error {
-  status: number;
-  code: string;
-  constructor(status: number, code: string, message: string) {
-    super(message);
-    this.status = status;
-    this.code = code;
-  }
-}
 
 export interface EvermoreStoreOptions {
   dataDir?: string;
@@ -305,7 +221,9 @@ export interface EvermoreStoreOptions {
   sessionTtlMs?: number;
 }
 
-export class EvermoreGiftStore {
+export class EvermoreGiftStore implements GiftStorageAdapter {
+  public readonly mode = 'local_json' as const;
+
   private readonly filePath: string;
   private readonly dataDir: string;
   private readonly envCreatorHandles: Set<string>;
@@ -313,7 +231,6 @@ export class EvermoreGiftStore {
   private readonly codePepper: string;
   private readonly sessionTtlMs: number;
   private db: PersistedDatabase;
-  private writeChain: Promise<void> = Promise.resolve();
   private mutationQueue: Promise<unknown> = Promise.resolve();
 
   constructor(opts: EvermoreStoreOptions = {}) {
@@ -330,8 +247,31 @@ export class EvermoreGiftStore {
     );
     this.envOwnerPasscode = (opts.ownerPasscodeEnv ?? process.env.OWNER_ADMIN_PASSCODE ?? '').trim();
     this.codePepper = opts.codePepperEnv ?? process.env.GIFT_CODE_PEPPER ?? '';
-    this.sessionTtlMs = opts.sessionTtlMs ?? 1000 * 60 * 60 * 24; // 24 hours
+    this.sessionTtlMs = opts.sessionTtlMs ?? 1000 * 60 * 60 * 24;
     this.db = this.loadFromDisk();
+  }
+
+  public async healthCheck(): Promise<StorageHealth> {
+    try {
+      fs.mkdirSync(this.dataDir, { recursive: true });
+      return {
+        ok: true,
+        mode: 'local_json',
+        connected: true,
+        detail: 'Local development JSON store active.',
+      };
+    } catch (err) {
+      return {
+        ok: false,
+        mode: 'local_json',
+        connected: false,
+        detail: err instanceof Error ? err.message : 'Local store inaccessible.',
+      };
+    }
+  }
+
+  public async close(): Promise<void> {
+    // Nothing persistent open for local JSON store
   }
 
   private loadFromDisk(): PersistedDatabase {
@@ -342,8 +282,61 @@ export class EvermoreGiftStore {
       const raw = fs.readFileSync(this.filePath, 'utf8');
       const parsed = JSON.parse(raw) as Partial<PersistedDatabase>;
       const base = DEFAULT_DB();
+      const loadedCreds: PersistedGiftCredential[] = Array.isArray(parsed.giftCredentials)
+        ? parsed.giftCredentials.map((c: any) => {
+            const codeType: GiftCodeType = c.codeType === 'SHARED' ? 'SHARED' : 'PRIVATE';
+            return {
+              id: c.id,
+              giftId: c.giftId,
+              codeType,
+              codeHash: c.codeHash,
+              codePreview: c.codePreview,
+              intendedRecipientId: c.intendedRecipientId ?? null,
+              intendedHandle: c.intendedHandle ?? null,
+              usageLimit: codeType === 'PRIVATE' ? 1 : (typeof c.usageLimit === 'number' ? c.usageLimit : null),
+              redemptionCount: typeof c.redemptionCount === 'number' ? c.redemptionCount : (c.redeemedAt ? 1 : 0),
+              expiresAt: c.expiresAt ?? null,
+              status: c.status === 'revoked' || c.revokedAt ? 'revoked' : 'active',
+              createdAt: c.createdAt,
+              revokedAt: c.revokedAt ?? null,
+              redeemedAt: c.redeemedAt ?? null,
+              redeemedByHandle: c.redeemedByHandle ?? null,
+            };
+          })
+        : base.giftCredentials;
+
+      const loadedGifts: PersistedGiftRecord[] = Array.isArray(parsed.gifts)
+        ? parsed.gifts.map((g: any) => ({
+            ...g,
+            recipientId: g.recipientId ?? null,
+            isPublished: typeof g.isPublished === 'boolean' ? g.isPublished : g.status !== 'preparing',
+            contentPackage: g.contentPackage
+              ? sanitizeContentPackage(g.contentPackage, g.item, g.itemName)
+              : createDefaultContentPackage({ catalogId: g.item?.catalogId, itemName: g.itemName }),
+          }))
+        : base.gifts;
+
+      // Backfill redemptionHistory for v1 stores if empty
+      let history: RedemptionHistoryEntry[] = Array.isArray(parsed.redemptionHistory)
+        ? parsed.redemptionHistory
+        : [];
+      if (history.length === 0) {
+        for (const c of loadedCreds) {
+          if (c.redeemedAt && c.redeemedByHandle) {
+            history.push({
+              id: `red_${crypto.createHash('sha256').update(`${c.id}:${c.redeemedByHandle}`).digest('hex').slice(0, 10)}`,
+              giftCodeId: c.id,
+              giftId: c.giftId,
+              accountHandle: c.redeemedByHandle,
+              codeType: c.codeType,
+              redeemedAt: c.redeemedAt,
+            });
+          }
+        }
+      }
+
       return {
-        version: 1,
+        version: 2,
         accounts: Array.isArray(parsed.accounts) ? parsed.accounts : base.accounts,
         sessions: Array.isArray(parsed.sessions) ? parsed.sessions.filter((s) => s.expiresAt > Date.now()) : base.sessions,
         creatorAuth: {
@@ -356,9 +349,13 @@ export class EvermoreGiftStore {
             ? parsed.creatorAuth.unlockedHandles.map((h) => normalizeHandle(String(h))).filter(Boolean)
             : [],
         },
-        gifts: Array.isArray(parsed.gifts) ? parsed.gifts : base.gifts,
-        giftCredentials: Array.isArray(parsed.giftCredentials) ? parsed.giftCredentials : base.giftCredentials,
+        recipients: Array.isArray(parsed.recipients) ? parsed.recipients : base.recipients,
+        gifts: loadedGifts,
+        giftCredentials: loadedCreds,
+        redemptionHistory: history,
         giftEvents: Array.isArray(parsed.giftEvents) ? parsed.giftEvents : base.giftEvents,
+        letters: Array.isArray(parsed.letters) ? parsed.letters : base.letters,
+        memories: Array.isArray(parsed.memories) ? parsed.memories : base.memories,
         thankYouLetters: Array.isArray(parsed.thankYouLetters) ? parsed.thankYouLetters : base.thankYouLetters,
         collection: Array.isArray(parsed.collection) ? parsed.collection : base.collection,
         mailboxLetters: Array.isArray(parsed.mailboxLetters) ? parsed.mailboxLetters : base.mailboxLetters,
@@ -378,10 +375,7 @@ export class EvermoreGiftStore {
   }
 
   private withLock<T>(fn: () => T | Promise<T>): Promise<T> {
-    const run = this.mutationQueue.then(async () => {
-      const result = await fn();
-      return result;
-    });
+    const run = this.mutationQueue.then(async () => await fn());
     this.mutationQueue = run.catch(() => {});
     return run;
   }
@@ -395,12 +389,28 @@ export class EvermoreGiftStore {
     return this.db.accounts.find((a) => a.handle === normalizeHandle(handle));
   }
 
+  public async accountExists(handle: string): Promise<boolean> {
+    return Boolean(this.getAccount(handle));
+  }
+
   public getMailboxLetters(): PersistedMailboxLetter[] {
     return this.db.mailboxLetters;
   }
 
   public getMailboxGifts(): PersistedMailboxGift[] {
     return this.db.mailboxGifts;
+  }
+
+  public async listMailboxForUser(handle: string) {
+    const h = normalizeHandle(handle);
+    return {
+      letters: this.db.mailboxLetters
+        .filter((l) => l.recipientHandle === h)
+        .map(({ recipientHandle: _omit, ...pub }) => pub),
+      gifts: this.db.mailboxGifts
+        .filter((g) => g.recipientHandle === h)
+        .map(({ recipientHandle: _omit, ...pub }) => pub),
+    };
   }
 
   public saveRawState(): void {
@@ -412,7 +422,7 @@ export class EvermoreGiftStore {
     displayName?: string;
     passphrase: string;
     onNewAccount?: (acct: PersistedAccount) => void;
-  }): Promise<{ created: boolean; token: string; account: { handle: string; displayName: string } }> {
+  }): Promise<{ created: boolean; token: string; account: ActorSession }> {
     return this.withLock(() => {
       const handle = normalizeHandle(params.handle || '');
       const passphrase = typeof params.passphrase === 'string' ? params.passphrase : '';
@@ -445,7 +455,6 @@ export class EvermoreGiftStore {
         throw new StoreError(401, 'wrong_passphrase', 'Incorrect passphrase for this Evermore handle.');
       }
 
-      // Prune expired sessions and store only SHA-256 hash of bearer token
       const now = Date.now();
       this.db.sessions = this.db.sessions.filter((s) => s.expiresAt > now);
       const token = crypto.randomBytes(24).toString('base64url');
@@ -459,43 +468,39 @@ export class EvermoreGiftStore {
     });
   }
 
-  public getSession(token: string): { handle: string; displayName: string } | null {
+  public getSessionSync(token: string): ActorSession | null {
     if (!token) return null;
     const hashed = hashToken(token);
     const entry = this.db.sessions.find((s) => s.tokenHash === hashed);
-    if (!entry) return null;
-    if (Date.now() > entry.expiresAt) return null;
+    if (!entry || Date.now() > entry.expiresAt) return null;
     const acct = this.db.accounts.find((a) => a.handle === entry.handle);
     if (!acct) return null;
     return { handle: acct.handle, displayName: acct.displayName };
   }
 
-  // --- Creator Authorization (strict server-side; zero hardcoded secrets) ---
+  public async getSession(token: string): Promise<ActorSession | null> {
+    return this.getSessionSync(token);
+  }
+
+  // --- Creator Authorization ---
   public isCreatorEnvConfigured(): boolean {
     return this.envCreatorHandles.size > 0 || this.envOwnerPasscode.length > 0;
   }
 
-  public isAuthorizedCreator(handle: string): boolean {
+  public isAuthorizedCreatorSync(handle: string): boolean {
     const h = normalizeHandle(handle);
     if (!h) return false;
-    // Env-configured handles strictly override any fallback claim
-    if (this.envCreatorHandles.size > 0) {
-      return this.envCreatorHandles.has(h);
-    }
-    if (this.envOwnerPasscode.length > 0) {
-      return this.db.creatorAuth.unlockedHandles.includes(h);
-    }
-    // First-run claim fallback when neither env var is configured
+    if (this.envCreatorHandles.size > 0) return this.envCreatorHandles.has(h);
+    if (this.envOwnerPasscode.length > 0) return this.db.creatorAuth.unlockedHandles.includes(h);
     return Boolean(this.db.creatorAuth.claimedCreatorHandle && this.db.creatorAuth.claimedCreatorHandle === h);
   }
 
-  public getCreatorAuthStatus(handle: string): {
-    isCreator: boolean;
-    mode: 'handles' | 'passcode' | 'first_run_claim' | 'claimed';
-    canUnlockWithPasscode: boolean;
-    canClaimCreator: boolean;
-  } {
-    const isCreator = this.isAuthorizedCreator(handle);
+  public async isAuthorizedCreator(handle: string): Promise<boolean> {
+    return this.isAuthorizedCreatorSync(handle);
+  }
+
+  public getCreatorAuthStatusSync(handle: string): CreatorAuthStatus {
+    const isCreator = this.isAuthorizedCreatorSync(handle);
     if (this.envCreatorHandles.size > 0) {
       return { isCreator, mode: 'handles', canUnlockWithPasscode: false, canClaimCreator: false };
     }
@@ -508,13 +513,17 @@ export class EvermoreGiftStore {
     return { isCreator, mode: 'claimed', canUnlockWithPasscode: false, canClaimCreator: false };
   }
 
+  public async getCreatorAuthStatus(handle: string): Promise<CreatorAuthStatus> {
+    return this.getCreatorAuthStatusSync(handle);
+  }
+
   public async unlockCreatorWithPasscode(handle: string, passcode: string): Promise<boolean> {
     return this.withLock(() => {
       const h = normalizeHandle(handle);
       if (!this.envOwnerPasscode) {
         throw new StoreError(400, 'passcode_not_configured', 'Creator passcode is not configured on this server.');
       }
-      if (!passcode || !timingSafeEqualString(passcode.trim(), this.envOwnerPasscode)) {
+      if (!passcode || isDeprecatedLegacyPasscode(passcode) || !timingSafeEqualString(passcode.trim(), this.envOwnerPasscode)) {
         throw new StoreError(401, 'invalid_passcode', 'Incorrect creator passcode.');
       }
       if (!this.db.creatorAuth.unlockedHandles.includes(h)) {
@@ -542,18 +551,103 @@ export class EvermoreGiftStore {
   }
 
   private assertCreator(handle: string): void {
-    if (!this.isAuthorizedCreator(handle)) {
+    if (!this.isAuthorizedCreatorSync(handle)) {
       throw new StoreError(403, 'creator_required', 'Authorized creator access is required for the Gift Desk.');
     }
   }
 
-  // Safe exact-username lookup (no public directory exposed!)
-  public lookupRecipientByExactHandle(rawHandle: string): { found: boolean; recipient?: { handle: string; displayName: string } } {
+  // --- Safe exact-username lookup ---
+  public async lookupRecipientByExactHandle(
+    rawHandle: string
+  ): Promise<{ found: boolean; recipient?: ActorSession }> {
     const h = normalizeHandle(rawHandle || '');
     if (h.length < 2 || h.length > 20) return { found: false };
     const acct = this.db.accounts.find((a) => a.handle === h);
     if (!acct) return { found: false };
     return { found: true, recipient: { handle: acct.handle, displayName: acct.displayName } };
+  }
+
+  // --- Creator Recipients CRUD ---
+  public async listRecipients(actor: ActorSession): Promise<GiftRecipientProfile[]> {
+    this.assertCreator(actor.handle);
+    return this.db.recipients
+      .filter((r) => r.creatorHandle === actor.handle)
+      .sort((a, b) => a.displayName.localeCompare(b.displayName))
+      .map((r) => structuredClone(r));
+  }
+
+  public async upsertRecipient(
+    actor: ActorSession,
+    input: {
+      id?: string;
+      accountHandle?: string | null;
+      displayName: string;
+      relationship?: string;
+      privateNotes?: string;
+    }
+  ): Promise<GiftRecipientProfile> {
+    return this.withLock(() => {
+      this.assertCreator(actor.handle);
+      const displayName = clampStr(input.displayName, 60, false);
+      if (displayName.length < 1) {
+        throw new StoreError(400, 'invalid_recipient', 'Recipient display name is required.');
+      }
+      const accountHandle = input.accountHandle ? normalizeHandle(input.accountHandle) : null;
+      if (accountHandle && !this.db.accounts.some((a) => a.handle === accountHandle)) {
+        throw new StoreError(404, 'account_not_found', `No Evermore account exists yet for @${accountHandle}.`);
+      }
+      const relationship = clampStr(input.relationship, 60, false);
+      const privateNotes = clampStr(input.privateNotes, 600, true);
+      const now = new Date().toISOString();
+
+      if (input.id) {
+        const existing = this.db.recipients.find((r) => r.id === input.id && r.creatorHandle === actor.handle);
+        if (!existing) throw new StoreError(404, 'not_found', 'Recipient not found.');
+        existing.displayName = displayName;
+        existing.accountHandle = accountHandle;
+        existing.relationship = relationship;
+        existing.privateNotes = privateNotes;
+        existing.updatedAt = now;
+        this.persistSync();
+        return structuredClone(existing);
+      }
+
+      if (accountHandle) {
+        const dup = this.db.recipients.find(
+          (r) => r.creatorHandle === actor.handle && r.accountHandle === accountHandle
+        );
+        if (dup) {
+          throw new StoreError(409, 'duplicate_recipient', `A recipient record already exists for @${accountHandle}.`);
+        }
+      }
+
+      const created: GiftRecipientProfile = {
+        id: `rec_${crypto.randomUUID().slice(0, 12)}`,
+        creatorHandle: actor.handle,
+        accountHandle,
+        displayName,
+        relationship,
+        privateNotes,
+        createdAt: now,
+        updatedAt: now,
+      };
+      this.db.recipients.unshift(created);
+      this.persistSync();
+      return structuredClone(created);
+    });
+  }
+
+  public async deleteRecipient(actor: ActorSession, recipientId: string): Promise<void> {
+    return this.withLock(() => {
+      this.assertCreator(actor.handle);
+      const idx = this.db.recipients.findIndex((r) => r.id === recipientId && r.creatorHandle === actor.handle);
+      if (idx === -1) throw new StoreError(404, 'not_found', 'Recipient not found.');
+      this.db.recipients.splice(idx, 1);
+      for (const g of this.db.gifts) {
+        if (g.recipientId === recipientId) g.recipientId = null;
+      }
+      this.persistSync();
+    });
   }
 
   private appendEvent(giftId: string, event: GiftEventRecord['event'], actorHandle?: string, note?: string): void {
@@ -567,9 +661,39 @@ export class EvermoreGiftStore {
     });
   }
 
-  private toPublicGift(g: PersistedGiftRecord, viewerRole: 'creator' | 'recipient'): GiftPublicSnapshot {
-    const activeCred = this.db.giftCredentials.find((c) => c.giftId === g.id && !c.revokedAt && !c.redeemedAt);
-    const anyCred = this.db.giftCredentials.find((c) => c.giftId === g.id && !c.revokedAt);
+  private toCodeSummary(c: PersistedGiftCredential): GiftCodeSummary {
+    return {
+      id: c.id,
+      giftId: c.giftId,
+      codeType: c.codeType,
+      codePreview: c.codePreview,
+      intendedRecipientId: c.intendedRecipientId,
+      intendedHandle: c.intendedHandle,
+      usageLimit: c.usageLimit,
+      redemptionCount: c.redemptionCount,
+      expiresAt: c.expiresAt,
+      status: c.status,
+      createdAt: c.createdAt,
+      revokedAt: c.revokedAt,
+      redeemedAt: c.redeemedAt,
+      redeemedByHandle: c.redeemedByHandle,
+    };
+  }
+
+  private toPublicGift(
+    g: PersistedGiftRecord,
+    viewerRole: 'creator' | 'recipient',
+    viewerHandle?: string
+  ): GiftPublicSnapshot {
+    const giftCreds = this.db.giftCredentials.filter((c) => c.giftId === g.id);
+    const activeCred = giftCreds.find(
+      (c) =>
+        c.status === 'active' &&
+        !c.revokedAt &&
+        (!c.expiresAt || new Date(c.expiresAt).getTime() > Date.now()) &&
+        (c.usageLimit === null || c.redemptionCount < c.usageLimit)
+    );
+    const anyCred = giftCreds.find((c) => c.status === 'active' && !c.revokedAt);
     const events = this.db.giftEvents
       .filter((e) => e.giftId === g.id)
       .filter((e) =>
@@ -578,28 +702,51 @@ export class EvermoreGiftStore {
           : ['delivered', 'opened', 'kept', 'reaction', 'thank_you_sent'].includes(e.event)
       )
       .sort((a, b) => a.at.localeCompare(b.at));
-    const thankYou = this.db.thankYouLetters.find((t) => t.giftId === g.id) ?? null;
+
+    const thankYou = viewerRole === 'creator'
+      ? (this.db.thankYouLetters.find((t) => t.giftId === g.id) ?? null)
+      : (this.db.thankYouLetters.find((t) => t.giftId === g.id && (!viewerHandle || t.fromHandle === viewerHandle)) ?? null);
+
+    const isSharedRecipient =
+      viewerRole === 'recipient' &&
+      viewerHandle &&
+      giftCreds.some((c) => c.codeType === 'SHARED');
+
+    const colEntry = viewerRole === 'recipient' && viewerHandle
+      ? this.db.collection.find((c) => c.giftId === g.id && c.recipientHandle === viewerHandle)
+      : undefined;
 
     return {
       id: g.id,
       creatorHandle: g.creatorHandle,
       creatorDisplayName: g.creatorDisplayName,
-      intendedRecipientHandle: viewerRole === 'creator' ? g.intendedRecipientHandle : g.claimedRecipientHandle,
-      intendedRecipientDisplayName: viewerRole === 'creator' ? g.intendedRecipientDisplayName : g.claimedRecipientDisplayName,
-      intendedRecipientLabel: g.intendedRecipientLabel,
-      claimedRecipientHandle: g.claimedRecipientHandle,
-      claimedRecipientDisplayName: g.claimedRecipientDisplayName,
+      recipientId: viewerRole === 'creator' ? g.recipientId : null,
+      intendedRecipientHandle: viewerRole === 'creator' ? g.intendedRecipientHandle : (viewerHandle || g.claimedRecipientHandle),
+      intendedRecipientDisplayName: viewerRole === 'creator' ? g.intendedRecipientDisplayName : (isSharedRecipient ? null : g.claimedRecipientDisplayName),
+      intendedRecipientLabel: isSharedRecipient ? 'Evermore Guest' : g.intendedRecipientLabel,
+      claimedRecipientHandle: viewerRole === 'creator' ? g.claimedRecipientHandle : (viewerHandle || g.claimedRecipientHandle),
+      claimedRecipientDisplayName: viewerRole === 'creator' ? g.claimedRecipientDisplayName : (isSharedRecipient ? null : g.claimedRecipientDisplayName),
       recipientMode: g.recipientMode,
       item: structuredClone(g.item),
       itemName: g.itemName,
       packaging: structuredClone(g.packaging),
       greeting: structuredClone(g.greeting),
+      contentPackage: structuredClone(g.contentPackage),
       delivery: g.delivery,
-      status: g.status,
-      reaction: g.reaction,
-      keptInCollection: g.keptInCollection,
+      status: colEntry ? 'kept' : g.status,
+      isPublished: g.isPublished,
+      reaction: colEntry ? colEntry.reaction : g.reaction,
+      keptInCollection: viewerRole === 'recipient' && viewerHandle ? Boolean(colEntry) : g.keptInCollection,
       hasActiveCode: Boolean(activeCred),
       codePreview: viewerRole === 'creator' ? (activeCred?.codePreview ?? anyCred?.codePreview ?? null) : null,
+      codes: viewerRole === 'creator' ? giftCreds.map((c) => this.toCodeSummary(c)) : undefined,
+      redemptions:
+        viewerRole === 'creator'
+          ? this.db.redemptionHistory
+              .filter((r) => r.giftId === g.id)
+              .sort((a, b) => b.redeemedAt.localeCompare(a.redeemedAt))
+              .map((r) => structuredClone(r))
+          : undefined,
       createdAt: g.createdAt,
       updatedAt: g.updatedAt,
       finalizedAt: g.finalizedAt,
@@ -607,31 +754,73 @@ export class EvermoreGiftStore {
       redeemedAt: g.redeemedAt,
       deliveredAt: g.deliveredAt,
       openedAt: g.openedAt,
-      keptAt: g.keptAt,
+      keptAt: colEntry ? colEntry.keptAt : g.keptAt,
       events,
       thankYou: thankYou ? structuredClone(thankYou) : null,
     };
   }
 
-  // --- Creator Draft CRUD ---
-  public async upsertDraft(
-    actor: { handle: string; displayName: string },
-    input: {
-      id?: string;
-      item?: unknown;
-      packaging?: unknown;
-      greeting?: unknown;
-      delivery?: unknown;
-      recipientMode?: unknown;
-      intendedRecipientHandle?: unknown;
-      intendedRecipientLabel?: unknown;
+  private createUniqueCodeEntry(params: {
+    giftId: string;
+    codeType: GiftCodeType;
+    intendedRecipientId: string | null;
+    intendedHandle: string | null;
+    usageLimit: number | null;
+    expiresAt: string | null;
+  }): { cred: PersistedGiftCredential; plaintextCode: string } {
+    let normalized = '';
+    let display = '';
+    let codeHash = '';
+    for (let attempt = 0; attempt < 12; attempt++) {
+      const gen = generateGiftCode();
+      const candidateHash = hashGiftCode(gen.normalized, this.codePepper);
+      if (!this.db.giftCredentials.some((c) => c.codeHash === candidateHash)) {
+        normalized = gen.normalized;
+        display = gen.display;
+        codeHash = candidateHash;
+        break;
+      }
     }
-  ): Promise<GiftPublicSnapshot> {
+    if (!codeHash) throw new StoreError(500, 'code_gen_failed', 'Could not generate a unique code. Please retry.');
+
+    const now = new Date().toISOString();
+    const cred: PersistedGiftCredential = {
+      id: `gcred_${crypto.randomUUID().slice(0, 10)}`,
+      giftId: params.giftId,
+      codeType: params.codeType,
+      codeHash,
+      codePreview: maskGiftCode(normalized),
+      intendedRecipientId: params.codeType === 'PRIVATE' ? params.intendedRecipientId : null,
+      intendedHandle: params.codeType === 'PRIVATE' ? params.intendedHandle : null,
+      usageLimit: params.codeType === 'PRIVATE' ? 1 : params.usageLimit,
+      redemptionCount: 0,
+      expiresAt: params.expiresAt,
+      status: 'active',
+      createdAt: now,
+      revokedAt: null,
+      redeemedAt: null,
+      redeemedByHandle: null,
+    };
+    this.db.giftCredentials.push(cred);
+    return { cred, plaintextCode: display };
+  }
+
+  // --- Creator Draft CRUD ---
+  public async upsertDraft(actor: ActorSession, input: UpsertGiftInput): Promise<GiftPublicSnapshot> {
     return this.withLock(() => {
       this.assertCreator(actor.handle);
       const now = new Date().toISOString();
 
-      let recipientMode: 'existing' | 'invite' = input.recipientMode === 'existing' ? 'existing' : 'invite';
+      let recipientId: string | null = null;
+      if (typeof input.recipientId === 'string' && input.recipientId.trim()) {
+        const rec = this.db.recipients.find(
+          (r) => r.id === input.recipientId && r.creatorHandle === actor.handle
+        );
+        if (!rec) throw new StoreError(404, 'recipient_not_found', 'Referenced recipient record not found.');
+        recipientId = rec.id;
+      }
+
+      const recipientMode: 'existing' | 'invite' = input.recipientMode === 'existing' ? 'existing' : 'invite';
       let intendedRecipientHandle: string | null = null;
       let intendedRecipientDisplayName: string | null = null;
       let intendedRecipientLabel = clampStr(input.intendedRecipientLabel, 40, false);
@@ -641,7 +830,11 @@ export class EvermoreGiftStore {
         if (rawHandle) {
           const found = this.db.accounts.find((a) => a.handle === rawHandle);
           if (!found) {
-            throw new StoreError(404, 'recipient_not_found', `No Evermore account found for @${rawHandle}. Switch to "New Friend Invite" if they haven't joined yet.`);
+            throw new StoreError(
+              404,
+              'recipient_not_found',
+              `No Evermore account found for @${rawHandle}. Switch to "New Friend Invite" if they haven't joined yet.`
+            );
           }
           intendedRecipientHandle = found.handle;
           intendedRecipientDisplayName = found.displayName;
@@ -655,10 +848,11 @@ export class EvermoreGiftStore {
       const greeting = sanitizeGreetingConfig(input.greeting);
       if (!greeting.recipientLabel && intendedRecipientLabel) greeting.recipientLabel = intendedRecipientLabel;
       if (!greeting.signature) greeting.signature = actor.displayName;
+      const contentPackage = sanitizeContentPackage(input.contentPackage, item, meta.name);
       const delivery = sanitizeDelivery(input.delivery);
 
       const draftId = typeof input.id === 'string' && input.id.trim() ? input.id.trim() : '';
-      let existing = draftId ? this.db.gifts.find((g) => g.id === draftId) : undefined;
+      const existing = draftId ? this.db.gifts.find((g) => g.id === draftId) : undefined;
 
       if (existing) {
         if (existing.creatorHandle !== actor.handle) {
@@ -667,15 +861,18 @@ export class EvermoreGiftStore {
         if (existing.status !== 'preparing') {
           throw new StoreError(409, 'immutable_gift', 'This gift has already been finalized and can no longer be edited.');
         }
+        existing.recipientId = recipientId;
         existing.item = item;
         existing.itemName = meta.name;
         existing.packaging = packaging;
         existing.greeting = greeting;
+        existing.contentPackage = contentPackage;
         existing.delivery = delivery;
         existing.recipientMode = recipientMode;
         existing.intendedRecipientHandle = intendedRecipientHandle;
         existing.intendedRecipientDisplayName = intendedRecipientDisplayName;
         existing.intendedRecipientLabel = intendedRecipientLabel || greeting.recipientLabel || 'Dear Friend';
+        if (typeof input.isPublished === 'boolean') existing.isPublished = input.isPublished;
         existing.updatedAt = now;
         this.appendEvent(existing.id, 'draft_updated', actor.handle);
         this.persistSync();
@@ -686,6 +883,7 @@ export class EvermoreGiftStore {
         id: `pgft_${crypto.randomUUID().slice(0, 12)}`,
         creatorHandle: actor.handle,
         creatorDisplayName: actor.displayName,
+        recipientId,
         intendedRecipientHandle,
         intendedRecipientDisplayName,
         intendedRecipientLabel: intendedRecipientLabel || greeting.recipientLabel || 'Dear Friend',
@@ -696,8 +894,10 @@ export class EvermoreGiftStore {
         itemName: meta.name,
         packaging,
         greeting,
+        contentPackage,
         delivery,
         status: 'preparing',
+        isPublished: false,
         reaction: null,
         keptInCollection: false,
         createdAt: now,
@@ -716,7 +916,7 @@ export class EvermoreGiftStore {
     });
   }
 
-  public getCreatorDraft(actor: { handle: string }, giftId: string): GiftPublicSnapshot {
+  public async getCreatorDraft(actor: ActorSession, giftId: string): Promise<GiftPublicSnapshot> {
     this.assertCreator(actor.handle);
     const gift = this.db.gifts.find((g) => g.id === giftId);
     if (!gift || gift.creatorHandle !== actor.handle) {
@@ -725,11 +925,24 @@ export class EvermoreGiftStore {
     return this.toPublicGift(gift, 'creator');
   }
 
-  // --- Finalize gift & generate secure unique redemption code ---
+  public async setGiftPublished(actor: ActorSession, giftId: string, isPublished: boolean): Promise<GiftPublicSnapshot> {
+    return this.withLock(() => {
+      this.assertCreator(actor.handle);
+      const gift = this.db.gifts.find((g) => g.id === giftId && g.creatorHandle === actor.handle);
+      if (!gift) throw new StoreError(404, 'not_found', 'Gift not found.');
+      gift.isPublished = Boolean(isPublished);
+      gift.updatedAt = new Date().toISOString();
+      this.persistSync();
+      return this.toPublicGift(gift, 'creator');
+    });
+  }
+
+  // --- Finalize gift & generate PRIVATE or SHARED code ---
   public async finalizeGift(
-    actor: { handle: string; displayName: string },
-    giftId: string
-  ): Promise<{ gift: GiftPublicSnapshot; plaintextCode: string | null; alreadyFinalized: boolean }> {
+    actor: ActorSession,
+    giftId: string,
+    codeOpts: IssueCodeInput = {}
+  ): Promise<{ gift: GiftPublicSnapshot; plaintextCode: string | null; codeRecord?: GiftCodeSummary; alreadyFinalized: boolean }> {
     return this.withLock(() => {
       this.assertCreator(actor.handle);
       const gift = this.db.gifts.find((g) => g.id === giftId);
@@ -737,65 +950,152 @@ export class EvermoreGiftStore {
         throw new StoreError(404, 'not_found', 'Gift draft not found.');
       }
       if (gift.status !== 'preparing') {
-        // Idempotent retry: never generate duplicate codes!
         return { gift: this.toPublicGift(gift, 'creator'), plaintextCode: null, alreadyFinalized: true };
       }
       if (!gift.greeting.message || gift.greeting.message.trim().length < 2) {
         throw new StoreError(400, 'missing_message', 'Please write a personal message before dispatching your gift.');
       }
-      if (gift.recipientMode === 'existing' && !gift.intendedRecipientHandle) {
+      const codeType: GiftCodeType = codeOpts.codeType === 'SHARED' ? 'SHARED' : 'PRIVATE';
+      if (codeType === 'PRIVATE' && gift.recipientMode === 'existing' && !gift.intendedRecipientHandle && !codeOpts.intendedHandle) {
         throw new StoreError(400, 'missing_recipient', 'Please select an existing Evermore username or switch to New Friend Invite.');
       }
 
-      // Generate collision-free cryptographic code
-      let normalized = '';
-      let display = '';
-      let codeHash = '';
-      for (let attempt = 0; attempt < 10; attempt++) {
-        const gen = generateGiftCode();
-        const candidateHash = hashGiftCode(gen.normalized, this.codePepper);
-        if (!this.db.giftCredentials.some((c) => c.codeHash === candidateHash)) {
-          normalized = gen.normalized;
-          display = gen.display;
-          codeHash = candidateHash;
-          break;
-        }
-      }
-      if (!codeHash) throw new StoreError(500, 'code_gen_failed', 'Could not generate a unique code. Please retry.');
+      const usageLimit =
+        codeType === 'PRIVATE'
+          ? 1
+          : (typeof codeOpts.usageLimit === 'number' && Number.isInteger(codeOpts.usageLimit) && codeOpts.usageLimit >= 1
+              ? codeOpts.usageLimit
+              : null);
+      const expiresAt = sanitizeOptionalIsoDate(codeOpts.expiresAt);
+      const intendedHandle = codeType === 'PRIVATE'
+        ? (codeOpts.intendedHandle ? normalizeHandle(codeOpts.intendedHandle) : gift.intendedRecipientHandle)
+        : null;
+
+      const { cred, plaintextCode } = this.createUniqueCodeEntry({
+        giftId: gift.id,
+        codeType,
+        intendedRecipientId: codeType === 'PRIVATE' ? (codeOpts.intendedRecipientId ?? gift.recipientId) : null,
+        intendedHandle,
+        usageLimit,
+        expiresAt,
+      });
 
       const now = new Date().toISOString();
       gift.status = 'ready';
+      gift.isPublished = true;
       gift.finalizedAt = now;
       gift.updatedAt = now;
-      gift.item = structuredClone(gift.item);
-      gift.packaging = structuredClone(gift.packaging);
-      gift.greeting = structuredClone(gift.greeting);
-
-      this.db.giftCredentials.push({
-        id: `gcred_${crypto.randomUUID().slice(0, 10)}`,
-        giftId: gift.id,
-        codeHash,
-        codePreview: maskGiftCode(normalized),
-        createdAt: now,
-        revokedAt: null,
-        redeemedAt: null,
-        redeemedByHandle: null,
-      });
-
-      this.appendEvent(gift.id, 'finalized', actor.handle, `Dispatched via ${gift.delivery}`);
+      this.appendEvent(gift.id, 'finalized', actor.handle, `Issued ${codeType} code via ${gift.delivery}`);
       this.persistSync();
-      return { gift: this.toPublicGift(gift, 'creator'), plaintextCode: display, alreadyFinalized: false };
+      return {
+        gift: this.toPublicGift(gift, 'creator'),
+        codeRecord: this.toCodeSummary(cred),
+        plaintextCode,
+        alreadyFinalized: false,
+      };
     });
   }
 
-  // --- Creator explicitly confirms they shared the code outside Evermore ---
-  public async confirmGiftSentExternally(actor: { handle: string }, giftId: string): Promise<GiftPublicSnapshot> {
+  public async issueGiftCode(
+    actor: ActorSession,
+    giftId: string,
+    opts: IssueCodeInput
+  ): Promise<IssuedCodeResult> {
+    return this.withLock(() => {
+      this.assertCreator(actor.handle);
+      const gift = this.db.gifts.find((g) => g.id === giftId && g.creatorHandle === actor.handle);
+      if (!gift) throw new StoreError(404, 'not_found', 'Gift not found.');
+      if (gift.status === 'preparing') {
+        gift.status = 'ready';
+        gift.isPublished = true;
+        gift.finalizedAt = new Date().toISOString();
+      }
+      const codeType: GiftCodeType = opts.codeType === 'SHARED' ? 'SHARED' : 'PRIVATE';
+      let intendedHandle: string | null = null;
+      if (codeType === 'PRIVATE' && opts.intendedHandle) {
+        const clean = normalizeHandle(opts.intendedHandle);
+        if (!this.db.accounts.some((a) => a.handle === clean)) {
+          throw new StoreError(404, 'recipient_not_found', `No Evermore account exists for @${clean}.`);
+        }
+        intendedHandle = clean;
+      } else if (codeType === 'PRIVATE') {
+        intendedHandle = gift.intendedRecipientHandle;
+      }
+      const usageLimit =
+        codeType === 'PRIVATE'
+          ? 1
+          : (typeof opts.usageLimit === 'number' && Number.isInteger(opts.usageLimit) && opts.usageLimit >= 1
+              ? opts.usageLimit
+              : null);
+      const expiresAt = sanitizeOptionalIsoDate(opts.expiresAt);
+      const { cred, plaintextCode } = this.createUniqueCodeEntry({
+        giftId: gift.id,
+        codeType,
+        intendedRecipientId: codeType === 'PRIVATE' ? (opts.intendedRecipientId ?? gift.recipientId) : null,
+        intendedHandle,
+        usageLimit,
+        expiresAt,
+      });
+      gift.updatedAt = new Date().toISOString();
+      this.appendEvent(gift.id, 'finalized', actor.handle, `Issued additional ${codeType} code`);
+      this.persistSync();
+      return {
+        gift: this.toPublicGift(gift, 'creator'),
+        codeRecord: this.toCodeSummary(cred),
+        plaintextCode,
+      };
+    });
+  }
+
+  public async revokeGiftCode(actor: ActorSession, codeId: string): Promise<GiftCodeSummary> {
+    return this.withLock(() => {
+      this.assertCreator(actor.handle);
+      const cred = this.db.giftCredentials.find((c) => c.id === codeId);
+      if (!cred) throw new StoreError(404, 'not_found', 'Gift code not found.');
+      const gift = this.db.gifts.find((g) => g.id === cred.giftId && g.creatorHandle === actor.handle);
+      if (!gift) throw new StoreError(403, 'forbidden', 'You may only revoke codes for your own gifts.');
+      if (cred.status !== 'revoked') {
+        cred.status = 'revoked';
+        cred.revokedAt = new Date().toISOString();
+        gift.updatedAt = cred.revokedAt;
+        this.appendEvent(gift.id, 'code_regenerated', actor.handle, `Code ${cred.codePreview} revoked.`);
+        this.persistSync();
+      }
+      return this.toCodeSummary(cred);
+    });
+  }
+
+  public async listGiftCodes(actor: ActorSession, giftId?: string): Promise<GiftCodeSummary[]> {
+    this.assertCreator(actor.handle);
+    const ownedGiftIds = new Set(
+      this.db.gifts
+        .filter((g) => g.creatorHandle === actor.handle && (!giftId || g.id === giftId))
+        .map((g) => g.id)
+    );
+    return this.db.giftCredentials
+      .filter((c) => ownedGiftIds.has(c.giftId))
+      .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
+      .map((c) => this.toCodeSummary(c));
+  }
+
+  public async listRedemptionHistory(actor: ActorSession, giftId?: string): Promise<RedemptionHistoryEntry[]> {
+    this.assertCreator(actor.handle);
+    const ownedGiftIds = new Set(
+      this.db.gifts
+        .filter((g) => g.creatorHandle === actor.handle && (!giftId || g.id === giftId))
+        .map((g) => g.id)
+    );
+    return this.db.redemptionHistory
+      .filter((r) => ownedGiftIds.has(r.giftId))
+      .sort((a, b) => b.redeemedAt.localeCompare(a.redeemedAt))
+      .map((r) => structuredClone(r));
+  }
+
+  public async confirmGiftSentExternally(actor: ActorSession, giftId: string): Promise<GiftPublicSnapshot> {
     return this.withLock(() => {
       this.assertCreator(actor.handle);
       const gift = this.db.gifts.find((g) => g.id === giftId);
-      if (!gift || gift.creatorHandle !== actor.handle) {
-        throw new StoreError(404, 'not_found', 'Gift not found.');
-      }
+      if (!gift || gift.creatorHandle !== actor.handle) throw new StoreError(404, 'not_found', 'Gift not found.');
       if (gift.status === 'preparing') {
         throw new StoreError(409, 'not_finalized', 'Finalize and generate the gift code before marking it sent.');
       }
@@ -803,9 +1103,7 @@ export class EvermoreGiftStore {
         const now = new Date().toISOString();
         gift.sentConfirmedAt = now;
         gift.updatedAt = now;
-        if (gift.status === 'ready') {
-          gift.status = 'sent';
-        }
+        if (gift.status === 'ready') gift.status = 'sent';
         this.appendEvent(gift.id, 'sent_confirmed', actor.handle, 'Creator confirmed sharing code externally.');
         this.persistSync();
       }
@@ -813,64 +1111,43 @@ export class EvermoreGiftStore {
     });
   }
 
-  // --- Safely revoke & regenerate code ONLY before redemption ---
   public async regenerateGiftCode(
-    actor: { handle: string },
+    actor: ActorSession,
     giftId: string
   ): Promise<{ gift: GiftPublicSnapshot; plaintextCode: string }> {
     return this.withLock(() => {
       this.assertCreator(actor.handle);
       const gift = this.db.gifts.find((g) => g.id === giftId);
-      if (!gift || gift.creatorHandle !== actor.handle) {
-        throw new StoreError(404, 'not_found', 'Gift not found.');
-      }
+      if (!gift || gift.creatorHandle !== actor.handle) throw new StoreError(404, 'not_found', 'Gift not found.');
       if (gift.status === 'preparing') {
         throw new StoreError(409, 'not_finalized', 'Finalize the draft first to issue its code.');
       }
       if (gift.claimedRecipientHandle || ['delivered', 'opened', 'kept'].includes(gift.status)) {
         throw new StoreError(409, 'already_redeemed', 'This gift has already been redeemed; its code cannot be regenerated.');
       }
-
       const now = new Date().toISOString();
       for (const cred of this.db.giftCredentials) {
-        if (cred.giftId === gift.id && !cred.revokedAt && !cred.redeemedAt) {
+        if (cred.giftId === gift.id && cred.codeType === 'PRIVATE' && cred.status === 'active' && cred.redemptionCount === 0) {
+          cred.status = 'revoked';
           cred.revokedAt = now;
         }
       }
-
-      let normalized = '';
-      let display = '';
-      let codeHash = '';
-      for (let attempt = 0; attempt < 10; attempt++) {
-        const gen = generateGiftCode();
-        const candidateHash = hashGiftCode(gen.normalized, this.codePepper);
-        if (!this.db.giftCredentials.some((c) => c.codeHash === candidateHash)) {
-          normalized = gen.normalized;
-          display = gen.display;
-          codeHash = candidateHash;
-          break;
-        }
-      }
-      if (!codeHash) throw new StoreError(500, 'code_gen_failed', 'Could not regenerate code. Please retry.');
-
-      this.db.giftCredentials.push({
-        id: `gcred_${crypto.randomUUID().slice(0, 10)}`,
+      const { plaintextCode } = this.createUniqueCodeEntry({
         giftId: gift.id,
-        codeHash,
-        codePreview: maskGiftCode(normalized),
-        createdAt: now,
-        revokedAt: null,
-        redeemedAt: null,
-        redeemedByHandle: null,
+        codeType: 'PRIVATE',
+        intendedRecipientId: gift.recipientId,
+        intendedHandle: gift.intendedRecipientHandle,
+        usageLimit: 1,
+        expiresAt: null,
       });
       gift.updatedAt = now;
       this.appendEvent(gift.id, 'code_regenerated', actor.handle, 'Previous unredeemed code revoked.');
       this.persistSync();
-      return { gift: this.toPublicGift(gift, 'creator'), plaintextCode: display };
+      return { gift: this.toPublicGift(gift, 'creator'), plaintextCode };
     });
   }
 
-  public async deleteDraft(actor: { handle: string }, giftId: string): Promise<void> {
+  public async deleteDraft(actor: ActorSession, giftId: string): Promise<void> {
     return this.withLock(() => {
       this.assertCreator(actor.handle);
       const idx = this.db.gifts.findIndex((g) => g.id === giftId);
@@ -886,12 +1163,184 @@ export class EvermoreGiftStore {
     });
   }
 
+  // --- Letters & Memories (Strict Creator / Recipient Access Isolation) ---
+  public async listLettersForUser(actor: ActorSession, giftId?: string): Promise<GiftLetterEntry[]> {
+    const isCreator = this.isAuthorizedCreatorSync(actor.handle);
+    return this.db.letters
+      .filter((l) => {
+        if (giftId && l.giftId !== giftId) return false;
+        if (isCreator && l.ownerHandle === actor.handle) return true;
+        if (l.recipientHandle === actor.handle) return true;
+        if (l.giftId && !l.isPrivate) {
+          return this.db.redemptionHistory.some((r) => r.giftId === l.giftId && r.accountHandle === actor.handle);
+        }
+        return false;
+      })
+      .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
+      .map((l) => structuredClone(l));
+  }
+
+  public async upsertLetter(
+    actor: ActorSession,
+    input: {
+      id?: string;
+      giftId?: string | null;
+      recipientHandle?: string | null;
+      title: string;
+      body: string;
+      cardStyle?: CardStyleId;
+      inkColor?: string;
+      isPrivate?: boolean;
+    }
+  ): Promise<GiftLetterEntry> {
+    return this.withLock(() => {
+      this.assertCreator(actor.handle);
+      const title = clampStr(input.title, 80, false);
+      const body = clampStr(input.body, 4000, true);
+      if (!title || !body) throw new StoreError(400, 'invalid_letter', 'Letter title and body are required.');
+      const recipientHandle = input.recipientHandle ? normalizeHandle(input.recipientHandle) : null;
+      if (recipientHandle && !this.db.accounts.some((a) => a.handle === recipientHandle)) {
+        throw new StoreError(404, 'recipient_not_found', `No Evermore account found for @${recipientHandle}.`);
+      }
+      const giftId = input.giftId?.trim() || null;
+      if (giftId && !this.db.gifts.some((g) => g.id === giftId && g.creatorHandle === actor.handle)) {
+        throw new StoreError(404, 'gift_not_found', 'Gift not found.');
+      }
+      const now = new Date().toISOString();
+      if (input.id) {
+        const existing = this.db.letters.find((l) => l.id === input.id && l.ownerHandle === actor.handle);
+        if (!existing) throw new StoreError(404, 'not_found', 'Letter not found.');
+        existing.giftId = giftId;
+        existing.recipientHandle = recipientHandle;
+        existing.title = title;
+        existing.body = body;
+        existing.cardStyle = sanitizeCardStyle(input.cardStyle);
+        existing.inkColor = sanitizeHexColor(input.inkColor, existing.inkColor);
+        existing.isPrivate = input.isPrivate !== false;
+        existing.updatedAt = now;
+        this.persistSync();
+        return structuredClone(existing);
+      }
+      const entry: GiftLetterEntry = {
+        id: `gltr_${crypto.randomUUID().slice(0, 12)}`,
+        giftId,
+        ownerHandle: actor.handle,
+        recipientHandle,
+        title,
+        body,
+        cardStyle: sanitizeCardStyle(input.cardStyle),
+        inkColor: sanitizeHexColor(input.inkColor, '#2c1914'),
+        isPrivate: input.isPrivate !== false,
+        createdAt: now,
+        updatedAt: now,
+      };
+      this.db.letters.unshift(entry);
+      this.persistSync();
+      return structuredClone(entry);
+    });
+  }
+
+  public async deleteLetter(actor: ActorSession, letterId: string): Promise<void> {
+    return this.withLock(() => {
+      this.assertCreator(actor.handle);
+      const idx = this.db.letters.findIndex((l) => l.id === letterId && l.ownerHandle === actor.handle);
+      if (idx === -1) throw new StoreError(404, 'not_found', 'Letter not found.');
+      this.db.letters.splice(idx, 1);
+      this.persistSync();
+    });
+  }
+
+  public async listMemoriesForUser(actor: ActorSession, giftId?: string): Promise<GiftMemoryEntry[]> {
+    const isCreator = this.isAuthorizedCreatorSync(actor.handle);
+    return this.db.memories
+      .filter((m) => {
+        if (giftId && m.giftId !== giftId) return false;
+        if (isCreator && m.ownerHandle === actor.handle) return true;
+        if (m.recipientHandle === actor.handle) return true;
+        if (m.giftId && !m.isPrivate) {
+          return this.db.redemptionHistory.some((r) => r.giftId === m.giftId && r.accountHandle === actor.handle);
+        }
+        return false;
+      })
+      .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
+      .map((m) => structuredClone(m));
+  }
+
+  public async upsertMemory(
+    actor: ActorSession,
+    input: {
+      id?: string;
+      giftId?: string | null;
+      recipientHandle?: string | null;
+      title: string;
+      caption?: string;
+      memoryDate?: string;
+      mediaUrl?: string;
+      isPrivate?: boolean;
+    }
+  ): Promise<GiftMemoryEntry> {
+    return this.withLock(() => {
+      this.assertCreator(actor.handle);
+      const title = clampStr(input.title, 80, false);
+      if (!title) throw new StoreError(400, 'invalid_memory', 'Memory title is required.');
+      const recipientHandle = input.recipientHandle ? normalizeHandle(input.recipientHandle) : null;
+      if (recipientHandle && !this.db.accounts.some((a) => a.handle === recipientHandle)) {
+        throw new StoreError(404, 'recipient_not_found', `No Evermore account found for @${recipientHandle}.`);
+      }
+      const giftId = input.giftId?.trim() || null;
+      if (giftId && !this.db.gifts.some((g) => g.id === giftId && g.creatorHandle === actor.handle)) {
+        throw new StoreError(404, 'gift_not_found', 'Gift not found.');
+      }
+      const now = new Date().toISOString();
+      if (input.id) {
+        const existing = this.db.memories.find((m) => m.id === input.id && m.ownerHandle === actor.handle);
+        if (!existing) throw new StoreError(404, 'not_found', 'Memory not found.');
+        existing.giftId = giftId;
+        existing.recipientHandle = recipientHandle;
+        existing.title = title;
+        existing.caption = clampStr(input.caption, 1200, true);
+        existing.memoryDate = clampStr(input.memoryDate, 32, false);
+        existing.mediaUrl = sanitizeSafeMediaUrl(input.mediaUrl);
+        existing.isPrivate = input.isPrivate !== false;
+        existing.updatedAt = now;
+        this.persistSync();
+        return structuredClone(existing);
+      }
+      const entry: GiftMemoryEntry = {
+        id: `gmem_${crypto.randomUUID().slice(0, 12)}`,
+        giftId,
+        ownerHandle: actor.handle,
+        recipientHandle,
+        title,
+        caption: clampStr(input.caption, 1200, true),
+        memoryDate: clampStr(input.memoryDate, 32, false),
+        mediaUrl: sanitizeSafeMediaUrl(input.mediaUrl),
+        isPrivate: input.isPrivate !== false,
+        createdAt: now,
+        updatedAt: now,
+      };
+      this.db.memories.unshift(entry);
+      this.persistSync();
+      return structuredClone(entry);
+    });
+  }
+
+  public async deleteMemory(actor: ActorSession, memoryId: string): Promise<void> {
+    return this.withLock(() => {
+      this.assertCreator(actor.handle);
+      const idx = this.db.memories.findIndex((m) => m.id === memoryId && m.ownerHandle === actor.handle);
+      if (idx === -1) throw new StoreError(404, 'not_found', 'Memory not found.');
+      this.db.memories.splice(idx, 1);
+      this.persistSync();
+    });
+  }
+
   // --- Creator Gift Desk list & Thank You read state ---
-  public listCreatorGifts(actor: { handle: string }): {
+  public async listCreatorGifts(actor: ActorSession): Promise<{
     gifts: GiftPublicSnapshot[];
     thankYouLetters: GiftThankYouRecord[];
     unreadThankYouCount: number;
-  } {
+  }> {
     this.assertCreator(actor.handle);
     const gifts = this.db.gifts
       .filter((g) => g.creatorHandle === actor.handle)
@@ -908,7 +1357,7 @@ export class EvermoreGiftStore {
     };
   }
 
-  public async markThankYouRead(actor: { handle: string }, giftId: string): Promise<GiftThankYouRecord> {
+  public async markThankYouRead(actor: ActorSession, giftId: string): Promise<GiftThankYouRecord> {
     return this.withLock(() => {
       this.assertCreator(actor.handle);
       const letter = this.db.thankYouLetters.find((t) => t.giftId === giftId && t.toHandle === actor.handle);
@@ -920,116 +1369,157 @@ export class EvermoreGiftStore {
     });
   }
 
-  // --- Recipient Redemption (atomic, single-use, strictly bound!) ---
-  public async redeemCode(
-    actor: { handle: string; displayName: string },
-    rawCode: string
-  ): Promise<{ gift: GiftPublicSnapshot; alreadyRedeemedByYou?: boolean }> {
-    return this.withLock(() => {
-      const normalized = normalizeGiftCodeInput(rawCode || '');
-      if (normalized.length !== 16 || !/^[A-HJ-NP-Z2-9]{16}$/.test(normalized)) {
-        throw new StoreError(400, 'invalid_code', 'That code could not be matched to a waiting Evermore gift.');
-      }
-
-      const codeHash = hashGiftCode(normalized, this.codePepper);
-      const cred = this.db.giftCredentials.find((c) => c.codeHash === codeHash);
-      if (!cred || cred.revokedAt) {
-        throw new StoreError(404, 'invalid_code', 'That code could not be matched to a waiting Evermore gift.');
-      }
-
-      const gift = this.db.gifts.find((g) => g.id === cred.giftId);
-      if (!gift) {
-        throw new StoreError(404, 'invalid_code', 'That code could not be matched to a waiting Evermore gift.');
-      }
-
-      // Already redeemed: avoid leaking other users' identities
-      if (cred.redeemedAt || gift.claimedRecipientHandle) {
-        if (gift.claimedRecipientHandle === actor.handle) {
-          throw new StoreError(409, 'already_in_mailbox', 'You have already redeemed this gift — check your Post Office parcel shelf or Collection!');
-        }
-        throw new StoreError(404, 'invalid_code', 'That code could not be matched to a waiting Evermore gift.');
-      }
-
-      // Bound to a specific existing Evermore account
-      if (gift.intendedRecipientHandle && gift.intendedRecipientHandle !== actor.handle) {
-        throw new StoreError(403, 'wrong_recipient', 'This code is not available for this account.');
-      }
-
-      // Atomic claim & permanent binding
-      const now = new Date().toISOString();
-      cred.redeemedAt = now;
-      cred.redeemedByHandle = actor.handle;
-      gift.claimedRecipientHandle = actor.handle;
-      gift.claimedRecipientDisplayName = actor.displayName;
-      gift.redeemedAt = now;
-      gift.deliveredAt = now;
-      gift.status = 'delivered';
-      gift.updatedAt = now;
-
-      this.appendEvent(gift.id, 'delivered', actor.handle, 'Code redeemed; parcel arrived in Post Office.');
-      this.persistSync();
-      return { gift: this.toPublicGift(gift, 'recipient') };
-    });
+  // Secure export (never includes codeHash, passHashHex, salt, or session tokenHash!)
+  public async exportCreatorRegistry(actor: ActorSession): Promise<GiftRegistryExport> {
+    this.assertCreator(actor.handle);
+    const gifts = this.db.gifts
+      .filter((g) => g.creatorHandle === actor.handle)
+      .map((g) => this.toPublicGift(g, 'creator'));
+    const ownedIds = new Set(gifts.map((g) => g.id));
+    return {
+      exportedAt: new Date().toISOString(),
+      storageMode: this.mode,
+      schemaVersion: 1,
+      creatorHandle: actor.handle,
+      recipients: this.db.recipients.filter((r) => r.creatorHandle === actor.handle).map((r) => structuredClone(r)),
+      gifts,
+      codes: this.db.giftCredentials.filter((c) => ownedIds.has(c.giftId)).map((c) => this.toCodeSummary(c)),
+      redemptionHistory: this.db.redemptionHistory.filter((r) => ownedIds.has(r.giftId)).map((r) => structuredClone(r)),
+      letters: this.db.letters.filter((l) => l.ownerHandle === actor.handle).map((l) => structuredClone(l)),
+      memories: this.db.memories.filter((m) => m.ownerHandle === actor.handle).map((m) => structuredClone(m)),
+      thankYouLetters: this.db.thankYouLetters.filter((t) => t.toHandle === actor.handle).map((t) => structuredClone(t)),
+    };
   }
 
-  // --- Optional safe preview of a valid unredeemed code before claiming ---
-  public previewCodeForAccount(actor: { handle: string }, rawCode: string): {
-    valid: boolean;
-    senderDisplayName: string;
-    recipientLabel: string;
-    yearLabel: string;
-    delivery: DeliveryPresentationId;
-    boxStyle: BoxStyleId;
-    paperColor: string;
-    ribbonColor: string;
-    waxSealColor: string;
-  } {
+  // --- Shared validation helper for both preview & atomic redeem ---
+  private validateCodeForAccount(actor: ActorSession, rawCode: string) {
     const normalized = normalizeGiftCodeInput(rawCode || '');
     if (normalized.length !== 16 || !/^[A-HJ-NP-Z2-9]{16}$/.test(normalized)) {
-      throw new StoreError(404, 'invalid_code', 'That code could not be matched to a waiting Evermore gift.');
+      throw new StoreError(400, 'invalid_code', 'That code could not be matched to a waiting Evermore gift.');
     }
     const codeHash = hashGiftCode(normalized, this.codePepper);
     const cred = this.db.giftCredentials.find((c) => c.codeHash === codeHash);
-    if (!cred || cred.revokedAt) {
+    if (!cred) {
       throw new StoreError(404, 'invalid_code', 'That code could not be matched to a waiting Evermore gift.');
+    }
+    if (cred.status === 'revoked' || cred.revokedAt) {
+      throw new StoreError(410, 'revoked_code', 'This gift code has been revoked by its creator.');
+    }
+    if (cred.expiresAt && new Date(cred.expiresAt).getTime() <= Date.now()) {
+      throw new StoreError(410, 'expired_code', 'This gift code has expired.');
     }
     const gift = this.db.gifts.find((g) => g.id === cred.giftId);
     if (!gift) {
       throw new StoreError(404, 'invalid_code', 'That code could not be matched to a waiting Evermore gift.');
     }
-    if (cred.redeemedAt || gift.claimedRecipientHandle) {
-      if (gift.claimedRecipientHandle === actor.handle) {
-        throw new StoreError(409, 'already_in_mailbox', 'You have already redeemed this gift — check your Post Office parcel shelf or Collection!');
+
+    if (cred.codeType === 'PRIVATE') {
+      const boundHandle = cred.intendedHandle || gift.intendedRecipientHandle;
+      if (cred.redeemedAt || cred.redemptionCount >= 1) {
+        if (cred.redeemedByHandle === actor.handle || gift.claimedRecipientHandle === actor.handle) {
+          throw new StoreError(
+            409,
+            'already_redeemed',
+            'You have already redeemed this gift — check your Post Office parcel shelf or Collection!'
+          );
+        }
+        throw new StoreError(409, 'already_redeemed', 'This private gift code has already been redeemed.');
       }
-      throw new StoreError(404, 'invalid_code', 'That code could not be matched to a waiting Evermore gift.');
+      if (boundHandle && boundHandle !== actor.handle) {
+        throw new StoreError(403, 'recipient_mismatch', 'This private code is reserved for another recipient account.');
+      }
+    } else {
+      // SHARED celebration code: multi-account, max once per account, optional limit
+      const alreadyByUser = this.db.redemptionHistory.some(
+        (r) => (r.giftCodeId === cred.id || r.giftId === gift.id) && r.accountHandle === actor.handle
+      );
+      if (alreadyByUser) {
+        throw new StoreError(
+          409,
+          'already_redeemed',
+          'You have already claimed this celebration gift on your account!'
+        );
+      }
+      if (cred.usageLimit !== null && cred.redemptionCount >= cred.usageLimit) {
+        throw new StoreError(410, 'usage_limit_reached', 'This celebration code has reached its redemption limit.');
+      }
     }
-    if (gift.intendedRecipientHandle && gift.intendedRecipientHandle !== actor.handle) {
-      throw new StoreError(403, 'wrong_recipient', 'This code is not available for this account.');
-    }
-    // Minimal teaser only — keep actual gift item & private letter sealed until redeemed & opened!
+
+    return { cred, gift };
+  }
+
+  public async redeemCode(
+    actor: ActorSession,
+    rawCode: string
+  ): Promise<{ gift: GiftPublicSnapshot; codeType: GiftCodeType; alreadyRedeemedByYou?: boolean }> {
+    return this.withLock(() => {
+      const { cred, gift } = this.validateCodeForAccount(actor, rawCode);
+      const now = new Date().toISOString();
+
+      cred.redemptionCount += 1;
+      if (cred.codeType === 'PRIVATE') {
+        cred.redeemedAt = now;
+        cred.redeemedByHandle = actor.handle;
+        gift.claimedRecipientHandle = actor.handle;
+        gift.claimedRecipientDisplayName = actor.displayName;
+        gift.redeemedAt = now;
+        gift.deliveredAt = now;
+        gift.status = 'delivered';
+      } else {
+        if (!gift.deliveredAt) gift.deliveredAt = now;
+      }
+      gift.updatedAt = now;
+
+      this.db.redemptionHistory.push({
+        id: `red_${crypto.randomUUID().slice(0, 12)}`,
+        giftCodeId: cred.id,
+        giftId: gift.id,
+        accountHandle: actor.handle,
+        codeType: cred.codeType,
+        redeemedAt: now,
+      });
+
+      this.appendEvent(gift.id, 'delivered', actor.handle, `${cred.codeType} code redeemed; parcel arrived.`);
+      this.persistSync();
+      return {
+        gift: this.toPublicGift(gift, 'recipient', actor.handle),
+        codeType: cred.codeType,
+      };
+    });
+  }
+
+  public async previewCodeForAccount(actor: ActorSession, rawCode: string): Promise<CodePreviewResult> {
+    const { cred, gift } = this.validateCodeForAccount(actor, rawCode);
     return {
       valid: true,
+      codeType: cred.codeType,
       senderDisplayName: gift.creatorDisplayName,
-      recipientLabel: gift.intendedRecipientLabel,
+      recipientLabel: cred.codeType === 'SHARED' ? 'Evermore Guest' : gift.intendedRecipientLabel,
       yearLabel: gift.greeting.yearLabel,
       delivery: gift.delivery,
       boxStyle: gift.packaging.boxStyle,
       paperColor: gift.packaging.paperColor,
       ribbonColor: gift.packaging.ribbonColor,
       waxSealColor: gift.packaging.waxSealColor,
+      presentationTitle: gift.contentPackage.presentationTitle,
+      expiresAt: cred.expiresAt,
     };
   }
 
-  // --- Recipient Incoming Gifts & Collection ---
-  public listIncomingGifts(actor: { handle: string }): {
+  private userOwnsGift(handle: string, gift: PersistedGiftRecord): boolean {
+    if (gift.claimedRecipientHandle === handle) return true;
+    return this.db.redemptionHistory.some((r) => r.giftId === gift.id && r.accountHandle === handle);
+  }
+
+  public async listIncomingGifts(actor: ActorSession): Promise<{
     incoming: GiftPublicSnapshot[];
     collection: GiftCollectionEntry[];
     unopenedCount: number;
-  } {
+  }> {
     const incoming = this.db.gifts
-      .filter((g) => g.claimedRecipientHandle === actor.handle)
+      .filter((g) => this.userOwnsGift(actor.handle, g))
       .sort((a, b) => (b.deliveredAt || b.updatedAt).localeCompare(a.deliveredAt || a.updatedAt))
-      .map((g) => this.toPublicGift(g, 'recipient'));
+      .map((g) => this.toPublicGift(g, 'recipient', actor.handle));
     const collection = this.db.collection
       .filter((c) => c.recipientHandle === actor.handle)
       .sort((a, b) => b.keptAt.localeCompare(a.keptAt))
@@ -1037,50 +1527,49 @@ export class EvermoreGiftStore {
     return {
       incoming,
       collection,
-      unopenedCount: incoming.filter((g) => !g.openedAt).length,
+      unopenedCount: incoming.filter((g) => !g.openedAt && !g.keptInCollection).length,
     };
   }
 
-  public getUnreadCountsFor(handle: string): {
-    unopenedIncoming: number;
-    unreadThankYou: number;
-  } {
+  public getUnreadCountsForSync(handle: string): { unopenedIncoming: number; unreadThankYou: number } {
     const h = normalizeHandle(handle);
-    const unopenedIncoming = this.db.gifts.filter((g) => g.claimedRecipientHandle === h && !g.openedAt).length;
-    const unreadThankYou = this.isAuthorizedCreator(h)
+    const unopenedIncoming = this.db.gifts.filter((g) => this.userOwnsGift(h, g) && !g.openedAt).length;
+    const unreadThankYou = this.isAuthorizedCreatorSync(h)
       ? this.db.thankYouLetters.filter((t) => t.toHandle === h && !t.readByCreator).length
       : 0;
     return { unopenedIncoming, unreadThankYou };
   }
 
-  public async openReceivedGift(actor: { handle: string }, giftId: string): Promise<GiftPublicSnapshot> {
+  public async getUnreadCountsFor(handle: string) {
+    return this.getUnreadCountsForSync(handle);
+  }
+
+  public async openReceivedGift(actor: ActorSession, giftId: string): Promise<GiftPublicSnapshot> {
     return this.withLock(() => {
       const gift = this.db.gifts.find((g) => g.id === giftId);
-      if (!gift || gift.claimedRecipientHandle !== actor.handle) {
+      if (!gift || !this.userOwnsGift(actor.handle, gift)) {
         throw new StoreError(404, 'not_found', 'Gift not found in your Post Office parcel shelf.');
       }
       if (!gift.openedAt) {
         const now = new Date().toISOString();
         gift.openedAt = now;
         gift.updatedAt = now;
-        if (gift.status === 'delivered') {
-          gift.status = 'opened';
-        }
+        if (gift.status === 'delivered') gift.status = 'opened';
         this.appendEvent(gift.id, 'opened', actor.handle, 'Recipient unwrapped the parcel.');
         this.persistSync();
       }
-      return this.toPublicGift(gift, 'recipient');
+      return this.toPublicGift(gift, 'recipient', actor.handle);
     });
   }
 
   public async setGiftReaction(
-    actor: { handle: string },
+    actor: ActorSession,
     giftId: string,
     reaction: GiftReactionId
   ): Promise<GiftPublicSnapshot> {
     return this.withLock(() => {
       const gift = this.db.gifts.find((g) => g.id === giftId);
-      if (!gift || gift.claimedRecipientHandle !== actor.handle) {
+      if (!gift || !this.userOwnsGift(actor.handle, gift)) {
         throw new StoreError(404, 'not_found', 'Gift not found.');
       }
       if (!['aww', 'love', 'so_cute'].includes(reaction)) {
@@ -1091,32 +1580,36 @@ export class EvermoreGiftStore {
       gift.updatedAt = new Date().toISOString();
       const col = this.db.collection.find((c) => c.giftId === gift.id && c.recipientHandle === actor.handle);
       if (col) col.reaction = reaction;
-      if (changed) {
-        this.appendEvent(gift.id, 'reaction', actor.handle, reaction);
-      }
+      if (changed) this.appendEvent(gift.id, 'reaction', actor.handle, reaction);
       this.persistSync();
-      return this.toPublicGift(gift, 'recipient');
+      return this.toPublicGift(gift, 'recipient', actor.handle);
     });
   }
 
   public async keepGiftInCollection(
-    actor: { handle: string },
+    actor: ActorSession,
     giftId: string
   ): Promise<{ gift: GiftPublicSnapshot; entry: GiftCollectionEntry; alreadyKept: boolean }> {
     return this.withLock(() => {
       const gift = this.db.gifts.find((g) => g.id === giftId);
-      if (!gift || gift.claimedRecipientHandle !== actor.handle) {
+      if (!gift || !this.userOwnsGift(actor.handle, gift)) {
         throw new StoreError(404, 'not_found', 'Gift not found.');
       }
       const existing = this.db.collection.find((c) => c.giftId === gift.id && c.recipientHandle === actor.handle);
       if (existing) {
-        return { gift: this.toPublicGift(gift, 'recipient'), entry: structuredClone(existing), alreadyKept: true };
+        return {
+          gift: this.toPublicGift(gift, 'recipient', actor.handle),
+          entry: structuredClone(existing),
+          alreadyKept: true,
+        };
       }
       const now = new Date().toISOString();
       if (!gift.openedAt) gift.openedAt = now;
-      gift.keptInCollection = true;
-      gift.keptAt = now;
-      gift.status = 'kept';
+      if (gift.claimedRecipientHandle === actor.handle) {
+        gift.keptInCollection = true;
+        gift.keptAt = now;
+        gift.status = 'kept';
+      }
       gift.updatedAt = now;
 
       const entry: GiftCollectionEntry = {
@@ -1129,6 +1622,7 @@ export class EvermoreGiftStore {
         item: structuredClone(gift.item),
         packaging: structuredClone(gift.packaging),
         greeting: structuredClone(gift.greeting),
+        contentPackage: structuredClone(gift.contentPackage),
         delivery: gift.delivery,
         reaction: gift.reaction,
         keptAt: now,
@@ -1139,19 +1633,22 @@ export class EvermoreGiftStore {
       this.db.collection.unshift(entry);
       this.appendEvent(gift.id, 'kept', actor.handle, 'Saved to personal Gift Collection.');
       this.persistSync();
-      return { gift: this.toPublicGift(gift, 'recipient'), entry: structuredClone(entry), alreadyKept: false };
+      return {
+        gift: this.toPublicGift(gift, 'recipient', actor.handle),
+        entry: structuredClone(entry),
+        alreadyKept: false,
+      };
     });
   }
 
-  // --- Thank You Letter (recipient -> creator, idempotent per gift) ---
   public async submitThankYouLetter(
-    actor: { handle: string; displayName: string },
+    actor: ActorSession,
     giftId: string,
     input: { message: string; cardStyle?: unknown; inkColor?: unknown; allowUpdate?: boolean }
   ): Promise<{ letter: GiftThankYouRecord; gift: GiftPublicSnapshot; duplicateIgnored: boolean }> {
     return this.withLock(() => {
       const gift = this.db.gifts.find((g) => g.id === giftId);
-      if (!gift || gift.claimedRecipientHandle !== actor.handle) {
+      if (!gift || !this.userOwnsGift(actor.handle, gift)) {
         throw new StoreError(404, 'not_found', 'Gift not found.');
       }
       if (!gift.openedAt) {
@@ -1161,17 +1658,17 @@ export class EvermoreGiftStore {
       if (message.length < 2) {
         throw new StoreError(400, 'empty_message', 'Please write a short thank-you note first.');
       }
-      const cardStyle: CardStyleId = CARD_STYLES.some((c) => c.id === input.cardStyle)
-        ? (input.cardStyle as CardStyleId)
-        : 'classic_letter';
+      const cardStyle: CardStyleId = sanitizeCardStyle(input.cardStyle);
       const inkColor = sanitizeHexColor(input.inkColor, '#2c1914');
 
-      const existing = this.db.thankYouLetters.find((t) => t.giftId === gift.id);
+      const existing = this.db.thankYouLetters.find(
+        (t) => t.giftId === gift.id && t.fromHandle === actor.handle
+      );
       if (existing) {
         if (!input.allowUpdate) {
           return {
             letter: structuredClone(existing),
-            gift: this.toPublicGift(gift, 'recipient'),
+            gift: this.toPublicGift(gift, 'recipient', actor.handle),
             duplicateIgnored: true,
           };
         }
@@ -1183,7 +1680,7 @@ export class EvermoreGiftStore {
         this.persistSync();
         return {
           letter: structuredClone(existing),
-          gift: this.toPublicGift(gift, 'recipient'),
+          gift: this.toPublicGift(gift, 'recipient', actor.handle),
           duplicateIgnored: false,
         };
       }
@@ -1208,20 +1705,20 @@ export class EvermoreGiftStore {
       this.persistSync();
       return {
         letter: structuredClone(letter),
-        gift: this.toPublicGift(gift, 'recipient'),
+        gift: this.toPublicGift(gift, 'recipient', actor.handle),
         duplicateIgnored: false,
       };
     });
   }
 
-  public getGiftByIdForUser(actor: { handle: string }, giftId: string): GiftPublicSnapshot {
+  public async getGiftByIdForUser(actor: ActorSession, giftId: string): Promise<GiftPublicSnapshot> {
     const gift = this.db.gifts.find((g) => g.id === giftId);
     if (!gift) throw new StoreError(404, 'not_found', 'Gift not found.');
-    if (gift.creatorHandle === actor.handle && this.isAuthorizedCreator(actor.handle)) {
+    if (gift.creatorHandle === actor.handle && this.isAuthorizedCreatorSync(actor.handle)) {
       return this.toPublicGift(gift, 'creator');
     }
-    if (gift.claimedRecipientHandle === actor.handle) {
-      return this.toPublicGift(gift, 'recipient');
+    if (this.userOwnsGift(actor.handle, gift)) {
+      return this.toPublicGift(gift, 'recipient', actor.handle);
     }
     throw new StoreError(403, 'forbidden', 'You do not have access to this gift.');
   }

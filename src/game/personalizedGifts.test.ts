@@ -33,16 +33,16 @@ test('Test 1: Existing account full lifecycle (create → finalize → mark sent
     const friend = (await store.createOrSignInAccount({ handle: 'clara', passphrase: 'secret', displayName: 'Clara' })).account;
 
     // First-run claim locks creator access to Elena
-    assert.equal(store.getCreatorAuthStatus(creator.handle).canClaimCreator, true);
+    assert.equal((await store.getCreatorAuthStatus(creator.handle)).canClaimCreator, true);
     await store.claimFirstRunCreator(creator.handle);
-    assert.equal(store.isAuthorizedCreator(creator.handle), true);
-    assert.equal(store.isAuthorizedCreator(friend.handle), false);
+    assert.equal(await store.isAuthorizedCreator(creator.handle), true);
+    assert.equal(await store.isAuthorizedCreator(friend.handle), false);
 
     // Exact handle lookup succeeds without leaking a directory
-    const found = store.lookupRecipientByExactHandle('clara');
+    const found = await store.lookupRecipientByExactHandle('clara');
     assert.equal(found.found, true);
     assert.equal(found.recipient?.handle, 'clara');
-    assert.equal(store.lookupRecipientByExactHandle('nobody_here').found, false);
+    assert.equal((await store.lookupRecipientByExactHandle('nobody_here')).found, false);
 
     // Create & finalize draft bound to Clara
     const draft = await store.upsertDraft(creator, {
@@ -74,7 +74,7 @@ test('Test 1: Existing account full lifecycle (create → finalize → mark sent
     );
 
     // Clara previews & redeems successfully
-    const preview = store.previewCodeForAccount(friend, plaintextCode);
+    const preview = await store.previewCodeForAccount(friend, plaintextCode);
     assert.equal(preview.valid, true);
     assert.equal(preview.senderDisplayName, 'Elena');
     assert.equal('itemName' in preview, false); // keeps gift sealed!
@@ -92,15 +92,15 @@ test('Test 1: Existing account full lifecycle (create → finalize → mark sent
     const kept2 = await store.keepGiftInCollection(friend, delivered.id);
     assert.equal(kept1.gift.status, 'kept');
     assert.equal(kept1.entry.id, kept2.entry.id);
-    assert.equal(store.listIncomingGifts(friend).collection.length, 1);
+    assert.equal((await store.listIncomingGifts(friend)).collection.length, 1);
 
     const { letter } = await store.submitThankYouLetter(friend, delivered.id, {
       message: 'Thank you so much Elena, I love the snow globe!',
     });
     assert.equal(letter.readByCreator, false);
-    assert.equal(store.getUnreadCountsFor(creator.handle).unreadThankYou, 1);
+    assert.equal((await store.getUnreadCountsFor(creator.handle)).unreadThankYou, 1);
     await store.markThankYouRead(creator, delivered.id);
-    assert.equal(store.getUnreadCountsFor(creator.handle).unreadThankYou, 0);
+    assert.equal((await store.getUnreadCountsFor(creator.handle)).unreadThankYou, 0);
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }
@@ -130,11 +130,11 @@ test('Test 2: Unclaimed new-friend invite binds on first redemption', async () =
     assert.equal(redeemed.claimedRecipientHandle, 'sofia');
     assert.equal(redeemed.status, 'delivered');
 
-    // Second account trying same code receives generic 404 (no leakage)
+    // Second account trying same already-redeemed PRIVATE code receives 409 already_redeemed
     const latecomer = (await store.createOrSignInAccount({ handle: 'alex', passphrase: 'secret', displayName: 'Alex' })).account;
     await assert.rejects(
       () => store.redeemCode(latecomer, plaintextCode),
-      (err: unknown) => err instanceof StoreError && err.status === 404
+      (err: unknown) => err instanceof StoreError && err.status === 409 && err.code === 'already_redeemed'
     );
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
@@ -205,7 +205,7 @@ test('Test 4: Persistence survives fresh store reload & plaintext code is NEVER 
 
     // Third reload verifies collection entry persisted permanently
     const store3 = new EvermoreGiftStore({ dataDir: dir });
-    const collection = store3.listIncomingGifts({ handle: 'nina' }).collection;
+    const collection = (await store3.listIncomingGifts({ handle: 'nina', displayName: 'Nina' })).collection;
     assert.equal(collection.length, 1);
     assert.equal(collection[0].giftId, finalized.id);
   } finally {
@@ -221,7 +221,7 @@ test('Test 5: Creator authorization, isolation, and code revoke/regenerate', asy
     const host = (await store.createOrSignInAccount({ handle: 'keeper', passphrase: 'secret', displayName: 'Keeper' })).account;
 
     // Default-deny before unlock
-    assert.equal(store.isAuthorizedCreator(other.handle), false);
+    assert.equal(await store.isAuthorizedCreator(other.handle), false);
     await assert.rejects(
       () => store.upsertDraft(other, { recipientMode: 'invite' }),
       (err: unknown) => err instanceof StoreError && err.status === 403
@@ -230,7 +230,7 @@ test('Test 5: Creator authorization, isolation, and code revoke/regenerate', asy
     // Wrong passcode rejected, right passcode unlocks
     await assert.rejects(() => store.unlockCreatorWithPasscode(host.handle, 'wrong'));
     await store.unlockCreatorWithPasscode(host.handle, 'wintersnow99');
-    assert.equal(store.isAuthorizedCreator(host.handle), true);
+    assert.equal(await store.isAuthorizedCreator(host.handle), true);
 
     const draft = await store.upsertDraft(host, {
       recipientMode: 'invite',
@@ -249,7 +249,7 @@ test('Test 5: Creator authorization, isolation, and code revoke/regenerate', asy
 
     await assert.rejects(
       () => store.redeemCode(other, oldCode),
-      (err: unknown) => err instanceof StoreError && err.status === 404
+      (err: unknown) => err instanceof StoreError && err.status === 410 && err.code === 'revoked_code'
     );
     const { gift: redeemed } = await store.redeemCode(other, newCode);
     assert.equal(redeemed.id, finalized.id);
@@ -261,7 +261,10 @@ test('Test 5: Creator authorization, isolation, and code revoke/regenerate', asy
     );
 
     // Visitor cannot access Creator Desk list
-    assert.throws(() => store.listCreatorGifts(other));
+    await assert.rejects(
+      () => store.listCreatorGifts(other),
+      (err: unknown) => err instanceof StoreError && err.status === 403
+    );
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }

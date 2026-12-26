@@ -640,21 +640,28 @@ test('Targeted Fix: reusable canonical-to-interactable consistency check across 
   }
 });
 
-test('Main Menu Refinement: preserves existing globe assembly and keeps minimal luxury fireplace backdrop', async () => {
+test('Main Menu V2: preserves existing globe assembly and uses single optimized parlor image backdrop', async () => {
   const fs = await import('node:fs');
   const gbSrc = fs.readFileSync(new URL('./builders/globeBuilder.ts', import.meta.url), 'utf8');
   assert.ok(gbSrc.includes('evermore_globe_moving_root') && gbSrc.includes('evermore_static_parlor'), 'Globe and static parlor separation must stay intact');
   assert.ok(gbSrc.includes('textures.medallion') && gbSrc.includes('makePleatedLoop') && gbSrc.includes('makeNotchedTail'), 'Red velvet bow & snowflake medallion must remain untouched');
   assert.ok(gbSrc.includes('domeUniforms') && gbSrc.includes('uRimColor'), 'Optical Fresnel glass dome shader must remain untouched');
-  assert.ok(gbSrc.includes('evermore_fireplace') && gbSrc.includes('evermore_fireplace_glow'), 'Minimal luxury backdrop must feature a single softly glowing fireplace');
-  for (const forbidden of ['evermore_window_left', 'evermore_study_books', 'evermore_study_candle', 'evermore_distant_tree', 'dustPoints', 'throwGroup']) {
-    assert.ok(!gbSrc.includes(forbidden), `Minimal luxury main menu must not contain '${forbidden}'`);
-  }
+
+  assert.equal(fs.existsSync(new URL('./builders/landingSceneBuilder.ts', import.meta.url)), false, 'Surrounding 3D landing props module must be removed');
+  assert.ok(fs.existsSync(new URL('../../public/assets/evermore-landing-bg.webp', import.meta.url)), 'Optimized WebP landing background image must exist');
+
+  const engSrc = fs.readFileSync(new URL('./EvermoreEngine.ts', import.meta.url), 'utf8');
+  assert.ok(engSrc.includes('alpha: true') && engSrc.includes('setClearColor(0x000000,'), 'WebGL canvas must support transparent compositing over the parlor photo');
+
+  const htmlSrc = fs.readFileSync(new URL('../../index.html', import.meta.url), 'utf8');
+  assert.ok(htmlSrc.includes('evermore-landing-bg.webp') && htmlSrc.includes('rel="preload"'), 'Landing background image must be preloaded in index.html');
 
   const appSrc = fs.readFileSync(new URL('../App.tsx', import.meta.url), 'utf8');
   assert.ok(appSrc.includes('A Little World of Christmas Magic'), 'Exact subtitle must be preserved');
+  assert.ok(appSrc.includes('/assets/evermore-landing-bg.webp'), 'App must render the single parlor background image');
   assert.ok(appSrc.includes('engineRef.current?.enterVillage()'), 'Enter Evermore handler must be preserved');
   assert.ok(appSrc.includes('engineRef.current?.shakeGlobe()'), 'Shake Globe handler must be preserved');
+  assert.ok(!appSrc.includes('Drag to inspect'), 'Bottom instruction clutter must be removed');
 });
 
 test('World Refinement: octagonal Grand Tree collision, dense railway corridor & solid cinema seats', () => {

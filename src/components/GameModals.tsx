@@ -1408,7 +1408,7 @@ export const GameModals: React.FC<GameModalsProps> = ({
                       type="password"
                       value={ownerPass}
                       onChange={(e) => setOwnerPass(e.target.value)}
-                      placeholder="Owner passcode (default: EVERMORE-OWNER)"
+                      placeholder="Enter owner passcode"
                       className="w-full rounded border border-[#a77a45]/50 bg-[#fbf5e9] px-3 py-2 text-sm"
                     />
                     <button type="button" onClick={() => void loginOwner()} className="evermore-btn-forest w-full rounded py-2 text-xs font-semibold">

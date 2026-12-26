@@ -359,25 +359,27 @@ export function createSnowGlobeAssembly(textures: TextureBundle, isSoftwareGl: b
         float fresnel = pow(1.0 - ndotv, 2.8);
         float sharpRim = pow(1.0 - ndotv, 6.2);
 
-        // Primary curved softbox window reflection (top-left sweeping highlight!)
+        // Primary curved snowy window reflection (top-left sweeping highlight)
         vec3 H1 = normalize(uSpecDir + V);
-        float spec1 = pow(max(dot(N, H1), 0.0), 36.0) * 0.72;
+        float spec1 = pow(max(dot(N, H1), 0.0), 42.0) * 0.78;
         // Soft curved highlight crescent on upper left dome
-        float crescent = smoothstep(0.45, 0.72, dot(N, normalize(vec3(-0.65, 0.62, 0.44)))) * pow(1.0 - ndotv, 1.4) * 0.34;
+        float crescent = smoothstep(0.42, 0.72, dot(N, normalize(vec3(-0.65, 0.62, 0.44)))) * pow(1.0 - ndotv, 1.35) * 0.36;
 
-        // Warm secondary parlor candlelight bounce on right lower rim
+        // Warm amber fireplace glow reflection along right and lower-right rim
         vec3 H2 = normalize(uSpecDir2 + V);
-        float spec2 = pow(max(dot(N, H2), 0.0), 22.0) * 0.32;
+        float spec2 = pow(max(dot(N, H2), 0.0), 22.0) * 0.52;
+        vec3 H3 = normalize(normalize(vec3(-0.72, 0.14, 0.68)) + V);
+        float spec3 = pow(max(dot(N, H3), 0.0), 28.0) * 0.24;
 
         // Thick lower glass meniscus rim near the brass collar
-        float bottomBand = smoothstep(-2.0, -9.5, vLocalPos.y) * 0.25;
+        float bottomBand = smoothstep(-2.0, -9.5, vLocalPos.y) * 0.28;
 
-        vec3 col = mix(uRimColor, uWarmTint, smoothstep(0.2, -0.5, N.y) * 0.45);
-        col += vec3(0.96, 0.98, 1.0) * (spec1 + crescent + sharpRim * 0.8);
-        col += uWarmTint * (spec2 + bottomBand * 0.55);
+        vec3 col = mix(uRimColor, uWarmTint, smoothstep(0.18, -0.52, N.y) * 0.56);
+        col += vec3(0.95, 0.98, 1.0) * (spec1 + crescent + sharpRim * 0.78);
+        col += uWarmTint * (spec2 + spec3 + bottomBand * 0.62);
 
-        float alpha = (0.04 + fresnel * 0.48 + sharpRim * 0.44 + spec1 * 0.65 + crescent * 0.85 + spec2 * 0.38 + bottomBand * 0.4) * uOpacity;
-        gl_FragColor = vec4(col, clamp(alpha, 0.0, 0.9));
+        float alpha = (0.04 + fresnel * 0.48 + sharpRim * 0.44 + spec1 * 0.66 + crescent * 0.78 + spec2 * 0.46 + spec3 * 0.26 + bottomBand * 0.40) * uOpacity;
+        gl_FragColor = vec4(col, clamp(alpha, 0.0, 0.92));
       }
     `,
   });
@@ -388,19 +390,18 @@ export function createSnowGlobeAssembly(textures: TextureBundle, isSoftwareGl: b
   domeMesh.renderOrder = 25;
   root.add(domeMesh);
 
-  // Subtle dark contact vignette shadow ring grounded on the static parlor tabletop
+  // Rich elliptical contact shadow grounding the pedestal firmly onto the parlor tabletop photo
   const baseShadow = new THREE.Mesh(
-    new THREE.PlaneGeometry(118, 118),
+    new THREE.PlaneGeometry(156, 132),
     new THREE.MeshBasicMaterial({
       map: textures.contactShadow,
       transparent: true,
-      opacity: 0.78,
+      opacity: 0.98,
       depthWrite: false,
     })
   );
   baseShadow.rotation.x = -Math.PI / 2;
-  baseShadow.position.y = -20.4;
-  (baseShadow.material as THREE.MeshBasicMaterial).opacity = 0.88;
+  baseShadow.position.set(0, -20.54, -2);
 
   // 5. Minimal Luxury Backdrop (STRICTLY STATIC — never inside globe.root!)
   // Absolute Table Rule: the snow globe is the ONLY object on the clean dark walnut tabletop.
@@ -409,7 +410,7 @@ export function createSnowGlobeAssembly(textures: TextureBundle, isSoftwareGl: b
   parlorGroup.name = 'evermore_static_parlor';
   parlorGroup.add(baseShadow);
 
-  // Clean dark walnut tabletop with subtle sheen and natural contact shadow beneath the pedestal
+  // Clean dark walnut tabletop (hidden when 360 Alpine landing scene renders its own table)
   const tableMat = new THREE.MeshStandardMaterial({
     color: '#6b4d37',
     map: textures.walnutDark,
@@ -419,6 +420,7 @@ export function createSnowGlobeAssembly(textures: TextureBundle, isSoftwareGl: b
   const tabletop = new THREE.Mesh(new THREE.CylinderGeometry(245, 245, 4, 64), tableMat);
   tabletop.position.set(0, -22.5, -18);
   tabletop.receiveShadow = true;
+  tabletop.visible = false;
   parlorGroup.add(tabletop);
 
   // Restrained warm hearth reflection sheen on the polished walnut surface behind & beneath the globe
@@ -454,7 +456,7 @@ export function createSnowGlobeAssembly(textures: TextureBundle, isSoftwareGl: b
     return sp;
   };
 
-  // Deep chocolate-brown serene wall backdrop (minimal dark contrast, zero shelves or props)
+  // Legacy parlor backdrop slab kept invisible so the 360 Alpine night sky dome shows through
   const backWallMat = new THREE.MeshStandardMaterial({
     color: '#1b1411',
     roughness: 0.94,
@@ -462,11 +464,12 @@ export function createSnowGlobeAssembly(textures: TextureBundle, isSoftwareGl: b
   });
   const backWall = new THREE.Mesh(new THREE.PlaneGeometry(420, 220), backWallMat);
   backWall.position.set(0, 52, -162);
+  backWall.visible = false;
   parlorGroup.add(backWall);
 
-  // Soft dark radial vignette framing around the outer edges of the backdrop
   const wallWarmWash = makeGlowPane(0, 22, -156, 260, 170, 0.22, '#4a2e1e', 'evermore_wall_wash');
   wallWarmWash.renderOrder = -2;
+  wallWarmWash.visible = false;
 
   // ── SINGLE SOFTLY OUT-OF-FOCUS TRADITIONAL FIREPLACE ──
   // Layered soft translucent forms avoid crisp hard edges so the hearth reads as gentle cinematic bokeh.
@@ -501,6 +504,7 @@ export function createSnowGlobeAssembly(textures: TextureBundle, isSoftwareGl: b
   );
   fireboxDark.position.set(0, 24, 3.2);
   fireplace.add(surroundBody, surroundMantle, fireboxDark);
+  fireplace.visible = false;
   parlorGroup.add(fireplace);
 
   // Soft blurred glowing fire plumes inside the hearth (no harsh geometry cones or crisp edges)
@@ -558,6 +562,14 @@ export function createSnowGlobeAssembly(textures: TextureBundle, isSoftwareGl: b
     })
   );
   parlorGroup.add(motePoints);
+  // Hide legacy parlor ambient sprites when superseded by landingSceneBuilder
+  tableBounce.visible = false;
+  fireOuterGlow.visible = false;
+  fireHeartA.visible = false;
+  fireHeartB.visible = false;
+  ambientBalanceGlow.visible = false;
+  motePoints.visible = false;
+  for (const orb of bokehOrbs) orb.sprite.visible = false;
 
   root.name = 'evermore_globe_moving_root';
 

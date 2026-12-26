@@ -759,84 +759,145 @@ export default function App() {
   };
 
   return (
-    <div className="relative h-screen w-screen overflow-hidden bg-[#0e1420]">
-      {/* Isolated Full-Viewport WebGL Canvas Mount */}
-      <div ref={mountRef} data-testid="evermore-canvas-mount" className="absolute inset-0 h-full w-full" />
+    <div
+      className="relative h-screen w-screen overflow-hidden"
+      style={{ background: 'linear-gradient(180deg, #0b1322 0%, #161822 68%, #261613 100%)' }}
+    >
+      {/* Single Optimized Victorian Christmas Parlor Backdrop (shown behind live transparent 3D globe) */}
+      {hud.stage !== 'playing' && (
+        <div
+          aria-hidden="true"
+          className="pointer-events-none fixed inset-0 z-0 transition-opacity duration-1000 ease-out"
+          style={{ opacity: hud.stage === 'entering' ? 0 : 1 }}
+        >
+          <img
+            src="/assets/evermore-landing-bg.webp"
+            alt=""
+            referrerPolicy="no-referrer"
+            className="h-full w-full object-cover object-center select-none"
+          />
+          {/* Measured soft edge vignette preserving window & hearth warmth while ensuring crisp title legibility */}
+          <div
+            className="absolute inset-0"
+            style={{
+              background:
+                'radial-gradient(ellipse 84% 76% at 50% 50%, transparent 46%, rgba(6, 9, 18, 0.34) 100%), linear-gradient(180deg, rgba(7, 11, 22, 0.28) 0%, transparent 28%, transparent 74%, rgba(10, 6, 6, 0.36) 100%)',
+            }}
+          />
+          {/* Whisper-light ambient drifting snow specks (CSS-only, respects prefers-reduced-motion) */}
+          <div className="absolute inset-0 overflow-hidden">
+            {[
+              { left: '14%', size: '3px', dur: '14s', delay: '-2s' },
+              { left: '24%', size: '2px', dur: '18s', delay: '-7s' },
+              { left: '34%', size: '2.5px', dur: '16s', delay: '-4s' },
+              { left: '44%', size: '2px', dur: '19s', delay: '-11s' },
+              { left: '58%', size: '2px', dur: '17s', delay: '-5s' },
+              { left: '66%', size: '3px', dur: '15s', delay: '-9s' },
+              { left: '78%', size: '2px', dur: '20s', delay: '-13s' },
+              { left: '86%', size: '2.5px', dur: '16s', delay: '-3s' },
+            ].map((s, idx) => (
+              <span
+                key={idx}
+                className="evermore-ambient-speck"
+                style={{
+                  left: s.left,
+                  width: s.size,
+                  height: s.size,
+                  animationDuration: s.dur,
+                  animationDelay: s.delay,
+                }}
+              />
+            ))}
+          </div>
+        </div>
+      )}
 
-      {/* TITLE / EXTERIOR SNOW GLOBE SHOWCASE OVERLAY */}
+      {/* Isolated Full-Viewport WebGL Canvas Mount (transparent over parlor backdrop during showcase) */}
+      <div ref={mountRef} data-testid="evermore-canvas-mount" className="relative z-10 h-full w-full" />
+
+      {/* MINIMAL CINEMATIC TITLE OVERLAY */}
       {hud.stage === 'globe' && (
         <div
-          className="pointer-events-none fixed inset-0 z-20 flex h-[100dvh] flex-col items-center justify-between px-5 sm:px-8"
+          className="pointer-events-none fixed inset-0 z-20 flex h-[100dvh] flex-col items-center justify-between px-4 sm:px-8"
           style={{
-            paddingTop: 'max(0.65rem, env(safe-area-inset-top))',
-            paddingBottom: 'max(0.9rem, env(safe-area-inset-bottom))',
-            background:
-              'radial-gradient(ellipse 70% 64% at 50% 54%, transparent 50%, rgba(8, 7, 12, 0.36) 100%)',
+            paddingTop: 'max(1.25rem, env(safe-area-inset-top))',
+            paddingBottom: 'max(1.65rem, env(safe-area-inset-bottom))',
           }}
         >
-          {/* Top-Left Ornate Burgundy & Gold Music Toggle Orb */}
+          {/* Minimal Circular Corner Medallions: Sound (Left) & Settings (Right) */}
           <button
             type="button"
             aria-label={(audioSettings.musicEnabled ?? true) ? 'Mute background music' : 'Play background music'}
+            title={(audioSettings.musicEnabled ?? true) ? 'Mute music' : 'Play music'}
             aria-pressed={audioSettings.musicEnabled ?? true}
             onClick={() => handleUpdateAudio({ ...audioSettings, musicEnabled: !(audioSettings.musicEnabled ?? true) })}
-            className="evermore-icon-orb pointer-events-auto fixed top-4 left-4 z-30 flex h-11 w-11 items-center justify-center rounded-full sm:top-5 sm:left-5"
+            className="evermore-corner-medallion pointer-events-auto fixed top-4 left-4 z-30 flex h-11 w-11 items-center justify-center sm:top-6 sm:left-6"
           >
             {(audioSettings.musicEnabled ?? true) ? (
-              <Music className="h-4.5 w-4.5" strokeWidth={1.8} />
+              <Music className="h-[18px] w-[18px]" strokeWidth={1.7} />
             ) : (
-              <VolumeX className="h-4.5 w-4.5 opacity-80" strokeWidth={1.8} />
+              <VolumeX className="h-[18px] w-[18px]" strokeWidth={1.7} />
             )}
           </button>
 
-          {/* Ornate Gold Starburst Filigree Header */}
-          <header className="flex flex-col items-center text-center">
-            <div className="mb-1 flex items-center gap-2.5 text-[#eed091]" aria-hidden="true">
-              <span className="h-px w-16 bg-gradient-to-r from-transparent via-[#d8b16a]/85 to-[#f5deab] sm:w-28" />
-              <svg viewBox="0 0 36 36" className="h-7 w-7 drop-shadow-[0_0_10px_rgba(245,212,135,0.65)] sm:h-8 sm:w-8">
+          <button
+            type="button"
+            aria-label="Open settings"
+            title="Settings"
+            onClick={() => openModal('settings')}
+            className="evermore-corner-medallion pointer-events-auto fixed top-4 right-4 z-30 flex h-11 w-11 items-center justify-center sm:top-6 sm:right-6"
+          >
+            <Settings className="h-[18px] w-[18px]" strokeWidth={1.7} />
+          </button>
+
+          {/* Upper-Center Refined Serif Brand Lockup */}
+          <header className="mt-14 flex max-w-xl flex-col items-center text-center sm:mt-0">
+            <div className="mb-1 flex items-center gap-2.5 text-[#f0d18d] sm:gap-3.5" aria-hidden="true">
+              <span className="h-px w-14 bg-gradient-to-r from-transparent to-[#e8c57b]/85 sm:w-28" />
+              <svg viewBox="0 0 36 36" className="h-6 w-6 drop-shadow-[0_0_12px_rgba(248,214,136,0.75)] sm:h-7 sm:w-7">
                 <path
-                  d="M18 1 L20.4 13.4 L32 8 L22.6 15.6 L35 18 L22.6 20.4 L32 28 L20.4 22.6 L18 35 L15.6 22.6 L4 28 L13.4 20.4 L1 18 L13.4 15.6 L4 8 L15.6 13.4 Z"
-                  fill="#fae6b4"
+                  d="M18 1 L20.1 13.8 L30 9 L22.2 15.9 L35 18 L22.2 20.1 L30 27 L20.1 22.2 L18 35 L15.9 22.2 L6 27 L13.8 20.1 L1 18 L13.8 15.9 L6 9 L15.9 13.8 Z"
+                  fill="#fae4ae"
                 />
               </svg>
-              <span className="h-px w-16 bg-gradient-to-l from-transparent via-[#d8b16a]/85 to-[#f5deab] sm:w-28" />
+              <span className="h-px w-14 bg-gradient-to-l from-transparent to-[#e8c57b]/85 sm:w-28" />
             </div>
-            <h1 className="evermore-title-champagne font-display text-4xl font-semibold leading-[0.94] tracking-[0.22em] sm:text-5xl md:text-[3.5rem]">
+            <h1 className="evermore-title-champagne font-display text-[2.35rem] font-semibold leading-[0.95] tracking-[0.22em] text-balance sm:text-[3.55rem] sm:tracking-[0.26em] md:text-[4rem]">
               EVERMORE
             </h1>
             <p
-              className="mt-1.5 flex items-center gap-2 font-display text-base italic tracking-[0.06em] text-[#f3e5cb] sm:text-lg"
-              style={{ textShadow: '0 2px 14px rgba(5, 8, 16, 0.94)' }}
+              className="mt-1.5 flex items-center gap-2.5 font-display text-[15px] italic tracking-[0.07em] text-[#f5e7cb] sm:mt-2 sm:text-[19px] sm:tracking-[0.08em]"
+              style={{ textShadow: '0 2px 14px rgba(4, 7, 16, 0.94)' }}
             >
-              <span className="h-px w-5 bg-[#e2c280]/75" aria-hidden="true" />
+              <span className="h-px w-5 bg-gradient-to-r from-transparent to-[#e3be76]/85 sm:w-8" aria-hidden="true" />
               <span>A Little World of Christmas Magic</span>
-              <span className="h-px w-5 bg-[#e2c280]/75" aria-hidden="true" />
+              <span className="h-px w-5 bg-gradient-to-l from-transparent to-[#e3be76]/85 sm:w-8" aria-hidden="true" />
             </p>
           </header>
 
-          {/* Bottom Ornate Burgundy/Gold Primary CTA + Dark Espresso Secondary Action */}
-          <div className="pointer-events-auto flex flex-col items-center gap-2.5">
-            <div className="flex flex-wrap items-center justify-center gap-3 sm:gap-5">
-              <div className="flex items-center">
-                <span className="hidden text-[#e6c37a] drop-shadow-[0_0_8px_rgba(232,192,110,0.45)] sm:inline" aria-hidden="true">
-                  <svg viewBox="0 0 18 24" className="h-6 w-4 -mr-1">
-                    <path d="M18 12 L10 6 L6 12 L10 18 Z M6 12 L1 12" fill="none" stroke="currentColor" strokeWidth="1.4" />
-                    <circle cx="10" cy="12" r="1.6" fill="currentColor" />
+          {/* Bottom Minimal Action Pair: Enter Evermore (Primary) & Shake Globe (Secondary) */}
+          <div className="pointer-events-auto flex flex-col items-center gap-3.5 sm:gap-4">
+            <div className="flex flex-col items-center gap-3 sm:flex-row sm:gap-4">
+              <div className="relative flex items-center">
+                <span className="hidden pr-1.5 text-[#e6c278] sm:inline" aria-hidden="true">
+                  <svg viewBox="0 0 18 22" className="h-5 w-4 drop-shadow-[0_0_6px_rgba(232,190,104,0.45)]">
+                    <path d="M18 11 L10 5.5 L6 11 L10 16.5 Z M6 11 L1 11" fill="none" stroke="currentColor" strokeWidth="1.25" />
+                    <circle cx="10" cy="11" r="1.4" fill="currentColor" />
                   </svg>
                 </span>
                 <button
                   type="button"
                   data-start="true"
                   onClick={() => engineRef.current?.enterVillage()}
-                  className="evermore-btn-burgundy evermore-ornate-pill flex min-h-[48px] items-center gap-3 rounded-full px-9 py-2.5 font-display text-[22px] font-semibold tracking-[0.06em] whitespace-nowrap shrink-0 sm:px-11 sm:py-3"
+                  className="evermore-cta-burgundy flex min-h-[50px] items-center gap-3 px-9 py-2.5 font-display text-[22px] font-semibold tracking-[0.07em] whitespace-nowrap shrink-0 sm:px-11 sm:py-2.5"
                 >
                   <span>Enter Evermore</span>
-                  <ArrowRight className="h-4.5 w-4.5 text-[#f4dcaa]" strokeWidth={1.9} />
+                  <ArrowRight className="h-4 w-4 text-[#f6dfaa]" strokeWidth={1.85} />
                 </button>
-                <span className="hidden text-[#e6c37a] drop-shadow-[0_0_8px_rgba(232,192,110,0.45)] sm:inline" aria-hidden="true">
-                  <svg viewBox="0 0 18 24" className="h-6 w-4 -ml-1">
-                    <path d="M0 12 L8 6 L12 12 L8 18 Z M12 12 L17 12" fill="none" stroke="currentColor" strokeWidth="1.4" />
-                    <circle cx="8" cy="12" r="1.6" fill="currentColor" />
+                <span className="hidden pl-1.5 text-[#e6c278] sm:inline" aria-hidden="true">
+                  <svg viewBox="0 0 18 22" className="h-5 w-4 drop-shadow-[0_0_6px_rgba(232,190,104,0.45)]">
+                    <path d="M0 11 L8 5.5 L12 11 L8 16.5 Z M12 11 L17 11" fill="none" stroke="currentColor" strokeWidth="1.25" />
+                    <circle cx="8" cy="11" r="1.4" fill="currentColor" />
                   </svg>
                 </span>
               </div>
@@ -844,26 +905,18 @@ export default function App() {
               <button
                 type="button"
                 onClick={() => engineRef.current?.shakeGlobe()}
-                className="evermore-btn-gold-ghost evermore-ornate-pill flex min-h-[42px] items-center gap-2 rounded-full px-5 py-2 font-display text-base font-medium tracking-[0.04em] whitespace-nowrap shrink-0"
+                className="evermore-cta-ghost group flex min-h-[44px] items-center gap-2 px-5 py-2 font-display text-[17px] font-medium tracking-[0.05em] whitespace-nowrap shrink-0"
               >
-                <Globe className="h-4 w-4 text-[#e9c882]" strokeWidth={1.7} />
+                <Snowflake className="h-4 w-4 text-[#e9c882] transition-transform duration-300 group-hover:rotate-45" strokeWidth={1.65} />
                 <span>Shake Globe</span>
               </button>
             </div>
 
-            {/* Delicate Gold Snowflake Divider Rule */}
-            <div className="flex flex-col items-center gap-1">
-              <div className="flex items-center gap-3 text-[#e8c67e]" aria-hidden="true">
-                <span className="h-px w-16 bg-gradient-to-r from-transparent to-[#d6ae66]/80 sm:w-28" />
-                <Snowflake className="h-4 w-4 opacity-95 drop-shadow-[0_0_6px_rgba(240,204,132,0.6)]" strokeWidth={1.6} />
-                <span className="h-px w-16 bg-gradient-to-l from-transparent to-[#d6ae66]/80 sm:w-28" />
-              </div>
-              <p
-                className="text-center text-[11px] tracking-[0.04em] text-[#dfd1b8]/85"
-                style={{ textShadow: '0 2px 10px rgba(5, 8, 16, 0.96)' }}
-              >
-                Drag to inspect · Scroll to zoom · Press {keyLabel} inside to switch FPP / TPP
-              </p>
+            {/* Delicate Centered Snowflake Divider */}
+            <div className="flex items-center gap-3 text-[#eccb84]" aria-hidden="true">
+              <span className="h-px w-16 bg-gradient-to-r from-transparent to-[#d6ae62]/72 sm:w-28" />
+              <Snowflake className="h-4 w-4 opacity-90 drop-shadow-[0_0_8px_rgba(238,200,120,0.45)]" strokeWidth={1.4} />
+              <span className="h-px w-16 bg-gradient-to-l from-transparent to-[#d6ae62]/72 sm:w-28" />
             </div>
           </div>
         </div>

@@ -1,15 +1,45 @@
+import 'dotenv/config';
 import crypto from 'node:crypto';
 import http from 'node:http';
 import path from 'node:path';
 import express from 'express';
 import { createServer as createViteServer } from 'vite';
 import { WebSocket, WebSocketServer } from 'ws';
-import { EvermoreGiftStore, StoreError } from './src/server/giftStore';
+import { isDeprecatedLegacyPasscode, timingSafeEqualString } from './src/server/giftSanitizers';
+import { StoreError } from './src/server/giftStorageAdapter';
+import { resolveGiftStorage } from './src/server/storageFactory';
+import { requireAuth, type AuthRequest } from './src/middleware/auth.ts';
+import { getOrCreateUser } from './src/db/users.ts';
+import {
+  checkRateLimitPg,
+  createLegacyGiftCodePg,
+  createOwnerSessionPg,
+  createOwnerSubmissionPg,
+  getMailboxDedupePg,
+  getMailboxForUserPg,
+  getMailboxUnreadCountPg,
+  listLegacyGiftCodesPg,
+  listOwnerSubmissionsPg,
+  openMailboxLetterPg,
+  redeemLegacyGiftCodePg,
+  seedWelcomeMailboxPg,
+  sendMailboxGiftPg,
+  sendMailboxLetterPg,
+  setMailboxDedupePg,
+  unwrapMailboxGiftPg,
+  updateOwnerSubmissionStatusPg,
+  verifyOwnerSessionPg,
+} from './src/db/legacyState.ts';
 
-const giftStore = new EvermoreGiftStore();
+const giftStorage = resolveGiftStorage();
+const giftStore = giftStorage.localStore;
+const usePgLegacy = giftStorage.provider === 'cloudsql';
+if (giftStorage.startupWarning) {
+  console.warn(`[EVERMORE] ${giftStorage.startupWarning}`);
+}
 
 const PORT = Number(process.env.PORT || 3000);
-const OWNER_PASSCODE = process.env.OWNER_ADMIN_PASSCODE || 'EVERMORE-OWNER';
+const OWNER_PASSCODE = (process.env.OWNER_ADMIN_PASSCODE || '').trim();
 const hashCode = (raw: string) => crypto.createHash('sha256').update(raw.trim().toUpperCase()).digest('hex');
 
 // --- Authoritative Server State (In-Memory Persistent Session Store) ---
@@ -105,8 +135,21 @@ function isBucketRateLimited(key: string, maxRequests: number, windowMs = 60_000
   rateBuckets.set(key, list);
   return false;
 }
+async function isBucketRateLimitedAsync(key: string, maxRequests: number, windowMs = 60_000): Promise<boolean> {
+  if (usePgLegacy) {
+    try {
+      return await checkRateLimitPg(key, maxRequests, windowMs);
+    } catch (err) {
+      console.error('[EVERMORE] Distributed rate limiter query failed; falling back to local limiter:', err);
+    }
+  }
+  return isBucketRateLimited(key, maxRequests, windowMs);
+}
 function isRateLimited(ip: string): boolean {
   return isBucketRateLimited(`code:${ip}`, 10, 60_000);
+}
+async function isRateLimitedAsync(ip: string): Promise<boolean> {
+  return isBucketRateLimitedAsync(`code:${ip}`, 10, 60_000);
 }
 
 // Mystery Gift Machine transparent probabilities across Small, Medium & Large gift boxes
@@ -143,20 +186,56 @@ export const MYSTERY_TIERS = {
   },
 };
 
-// Owner session tokens
+// Owner session tokens (hashed in Cloud SQL when provider === 'cloudsql')
 const ownerTokens = new Set<string>();
-function verifyOwnerAuth(req: express.Request): boolean {
+function extractBearerToken(req: express.Request): string {
   const header = req.headers.authorization || '';
-  const token = header.startsWith('Bearer ') ? header.slice(7).trim() : '';
-  return Boolean(token && ownerTokens.has(token));
+  return header.startsWith('Bearer ') ? header.slice(7).trim() : '';
+}
+async function verifyOwnerAuthAsync(req: express.Request): Promise<boolean> {
+  const token = extractBearerToken(req);
+  if (!token) return false;
+  if (usePgLegacy) {
+    try {
+      return await verifyOwnerSessionPg(token);
+    } catch {
+      return false;
+    }
+  }
+  return ownerTokens.has(token);
 }
 
 // --- Express App & APIs ---
 const app = express();
+if (process.env.K_SERVICE || process.env.NODE_ENV === 'production') {
+  app.set('trust proxy', 1);
+}
 app.use(express.json({ limit: '128kb' }));
 
-app.get('/api/health', (_req, res) => {
-  res.json({ ok: true, service: 'evermore', time: Date.now() });
+app.get('/api/health', async (_req, res) => {
+  const storage = await giftStorage.getHealth();
+  res.status(storage.ok || giftStorage.mode === 'local_json' ? 200 : 503).json({
+    ok: storage.ok,
+    service: 'evermore',
+    storage: {
+      ...storage,
+      provider: giftStorage.provider,
+    },
+    time: Date.now(),
+  });
+});
+
+// Firebase Auth user sync (verifies Bearer ID token cryptographically, upserts into Cloud SQL users table)
+app.post('/api/auth/firebase-sync', requireAuth, async (req: AuthRequest, res) => {
+  try {
+    const uid = req.user!.uid;
+    const email = req.user!.email ?? '';
+    const user = await getOrCreateUser(uid, email);
+    return res.json({ ok: true, user });
+  } catch (error) {
+    console.error('Failed to sync Firebase user:', error);
+    return res.status(500).json({ ok: false, error: 'Database query failed. Please try again later.' });
+  }
 });
 
 // Transparent Mystery Gift odds (supports ?size=small|medium|large + full tiers list)
@@ -211,9 +290,9 @@ app.post('/api/machines/mystery', (req, res) => {
 });
 
 // Server-authoritative Santa & Tree gift code redemption
-app.post('/api/gift/redeem', (req, res) => {
+app.post('/api/gift/redeem', async (req, res) => {
   const ip = req.ip || 'local';
-  if (isRateLimited(ip)) {
+  if (await isRateLimitedAsync(ip)) {
     return res.status(429).json({ ok: false, message: 'Too many attempts. Please wait a moment before trying again.' });
   }
 
@@ -223,7 +302,29 @@ app.post('/api/gift/redeem', (req, res) => {
   }
 
   const hashed = hashCode(code);
-  const entry = giftCodes.find((g) => g.codeHash === hashed && (!type || g.type === type));
+  const cleanType = type === 'santa' || type === 'tree' ? type : undefined;
+  const cleanPlayer = typeof playerName === 'string' && playerName.trim() ? playerName.trim().slice(0, 32) : 'Guest';
+
+  if (usePgLegacy) {
+    try {
+      const result = await redeemLegacyGiftCodePg({ codeHash: hashed, type: cleanType, playerName: cleanPlayer });
+      if (result.status === 'not_found') {
+        return res.status(404).json({ ok: false, message: 'That code could not be matched to a waiting parcel.' });
+      }
+      if (result.status === 'expired') {
+        return res.status(410).json({ ok: false, message: 'This delivery code has expired.' });
+      }
+      if (result.status === 'ok') {
+        return res.json({ ok: true, delivery: result.delivery });
+      }
+      return res.status(409).json({ ok: false, message: 'This delivery code has already been opened.' });
+    } catch (err) {
+      console.error('[EVERMORE] Legacy gift redemption failed:', err);
+      return res.status(503).json({ ok: false, message: 'Database temporarily unavailable. Please try again.' });
+    }
+  }
+
+  const entry = giftCodes.find((g) => g.codeHash === hashed && (!cleanType || g.type === cleanType));
 
   if (!entry || entry.revoked) {
     return res.status(404).json({ ok: false, message: 'That code could not be matched to a waiting parcel.' });
@@ -237,7 +338,7 @@ app.post('/api/gift/redeem', (req, res) => {
 
   entry.redeemed = true;
   entry.redeemedAt = new Date().toISOString();
-  entry.redeemedBy = typeof playerName === 'string' && playerName.trim() ? playerName.trim().slice(0, 32) : 'Guest';
+  entry.redeemedBy = cleanPlayer;
 
   return res.json({
     ok: true,
@@ -256,9 +357,9 @@ app.post('/api/gift/redeem', (req, res) => {
 });
 
 // Member -> Owner private submission (no readback of inbox!)
-app.post('/api/post-office/submit', (req, res) => {
+app.post('/api/post-office/submit', async (req, res) => {
   const ip = req.ip || 'local';
-  if (isBucketRateLimited(`post:${ip}`, 10, 60_000)) {
+  if (await isBucketRateLimitedAsync(`post:${ip}`, 10, 60_000)) {
     return res.status(429).json({ ok: false, message: 'Too many sealed letters sent right now. Please pause a moment.' });
   }
   const { senderName, anonymous, kind, subject, message, itemName } = req.body as Partial<StoredSubmission>;
@@ -280,6 +381,21 @@ app.post('/api/post-office/submit', (req, res) => {
     status: 'unread',
     createdAt: new Date().toISOString(),
   };
+
+  if (usePgLegacy) {
+    try {
+      await createOwnerSubmissionPg(entry);
+      return res.json({
+        ok: true,
+        confirmationId: entry.id,
+        message: 'Your parcel has been sealed and placed safely inside the owner’s private mailbox.',
+      });
+    } catch (err) {
+      console.error('[EVERMORE] Post Office submission failed:', err);
+      return res.status(503).json({ ok: false, message: 'Could not seal your letter right now. Please try again.' });
+    }
+  }
+
   ownerSubmissions.unshift(entry);
   return res.json({
     ok: true,
@@ -289,14 +405,26 @@ app.post('/api/post-office/submit', (req, res) => {
 });
 
 // Owner Login
-app.post('/api/owner/login', (req, res) => {
+app.post('/api/owner/login', async (req, res) => {
   const ip = req.ip || 'local';
-  if (isBucketRateLimited(`owner:${ip}`, 8, 60_000)) {
+  if (await isBucketRateLimitedAsync(`owner:${ip}`, 8, 60_000)) {
     return res.status(429).json({ ok: false, message: 'Too many login attempts. Please wait a minute before trying again.' });
   }
+  if (!OWNER_PASSCODE) {
+    return res.status(503).json({ ok: false, message: 'Owner passcode is not configured on this server. Set OWNER_ADMIN_PASSCODE in the environment.' });
+  }
   const { passcode } = req.body as { passcode?: string };
-  if (typeof passcode !== 'string' || passcode.trim() !== OWNER_PASSCODE) {
+  if (typeof passcode !== 'string' || isDeprecatedLegacyPasscode(passcode) || !timingSafeEqualString(passcode.trim(), OWNER_PASSCODE)) {
     return res.status(401).json({ ok: false, message: 'Incorrect owner passcode.' });
+  }
+  if (usePgLegacy) {
+    try {
+      const token = await createOwnerSessionPg();
+      return res.json({ ok: true, token });
+    } catch (err) {
+      console.error('[EVERMORE] Owner session persistence failed:', err);
+      return res.status(503).json({ ok: false, message: 'Could not start owner session right now.' });
+    }
   }
   const token = crypto.randomBytes(24).toString('hex');
   ownerTokens.add(token);
@@ -304,9 +432,18 @@ app.post('/api/owner/login', (req, res) => {
 });
 
 // Owner-Only Private Inbox & Gift Code Management
-app.get('/api/owner/inbox', (req, res) => {
-  if (!verifyOwnerAuth(req)) {
+app.get('/api/owner/inbox', async (req, res) => {
+  if (!(await verifyOwnerAuthAsync(req))) {
     return res.status(403).json({ ok: false, message: 'Owner authorization required to view private mail.' });
+  }
+  if (usePgLegacy) {
+    try {
+      const [submissions, codes] = await Promise.all([listOwnerSubmissionsPg(), listLegacyGiftCodesPg()]);
+      return res.json({ ok: true, submissions, codes });
+    } catch (err) {
+      console.error('[EVERMORE] Owner inbox query failed:', err);
+      return res.status(503).json({ ok: false, message: 'Could not load owner inbox right now.' });
+    }
   }
   return res.json({
     ok: true,
@@ -325,11 +462,24 @@ app.get('/api/owner/inbox', (req, res) => {
   });
 });
 
-app.post('/api/owner/inbox/status', (req, res) => {
-  if (!verifyOwnerAuth(req)) return res.status(403).json({ ok: false, message: 'Owner authorization required.' });
+app.post('/api/owner/inbox/status', async (req, res) => {
+  if (!(await verifyOwnerAuthAsync(req))) return res.status(403).json({ ok: false, message: 'Owner authorization required.' });
   const { id, status } = req.body as { id?: string; status?: 'accepted' | 'archived' | 'delete' };
   if (status !== 'accepted' && status !== 'archived' && status !== 'delete') {
     return res.status(400).json({ ok: false, message: 'Invalid status. Use accepted, archived, or delete.' });
+  }
+  if (!id || typeof id !== 'string') {
+    return res.status(400).json({ ok: false, message: 'Submission ID is required.' });
+  }
+  if (usePgLegacy) {
+    try {
+      const found = await updateOwnerSubmissionStatusPg(id, status);
+      if (!found) return res.status(404).json({ ok: false, message: 'Submission not found.' });
+      return res.json({ ok: true });
+    } catch (err) {
+      console.error('[EVERMORE] Owner submission status update failed:', err);
+      return res.status(503).json({ ok: false, message: 'Could not update submission status right now.' });
+    }
   }
   const idx = ownerSubmissions.findIndex((s) => s.id === id);
   if (idx === -1) return res.status(404).json({ ok: false, message: 'Submission not found.' });
@@ -338,8 +488,8 @@ app.post('/api/owner/inbox/status', (req, res) => {
   return res.json({ ok: true });
 });
 
-app.post('/api/owner/codes', (req, res) => {
-  if (!verifyOwnerAuth(req)) return res.status(403).json({ ok: false, message: 'Owner authorization required.' });
+app.post('/api/owner/codes', async (req, res) => {
+  if (!(await verifyOwnerAuthAsync(req))) return res.status(403).json({ ok: false, message: 'Owner authorization required.' });
   const { code, type, recipientName, giftName, letterText, singleUse } = req.body as {
     code?: string;
     type?: 'santa' | 'tree';
@@ -353,18 +503,47 @@ app.post('/api/owner/codes', (req, res) => {
   }
   const cleanCode = code.trim().toUpperCase();
   const codeHash = hashCode(cleanCode);
+  const createdId = `code_${crypto.randomUUID().slice(0, 8)}`;
+  const codePreview = `${cleanCode.slice(0, 4)}-••••`;
+  const cleanType: 'santa' | 'tree' = type === 'tree' ? 'tree' : 'santa';
+
+  if (usePgLegacy) {
+    try {
+      const result = await createLegacyGiftCodePg({
+        id: createdId,
+        codeHash,
+        codePreview,
+        type: cleanType,
+        recipientName: recipientName?.trim() || 'Dear Guest',
+        giftName: giftName.trim().slice(0, 60),
+        giftDescription: 'A specially assigned Evermore delivery.',
+        giftColor: cleanType === 'tree' ? '#183b32' : '#681d2a',
+        ribbonColor: '#c99d5a',
+        letterText: letterText?.trim() || 'With warmest wishes from Evermore.',
+        singleUse: singleUse !== false,
+      });
+      if (result.conflict) {
+        return res.status(409).json({ ok: false, message: 'An active delivery code with that value already exists.' });
+      }
+      return res.json({ ok: true, id: createdId, codePreview });
+    } catch (err) {
+      console.error('[EVERMORE] Owner legacy code creation failed:', err);
+      return res.status(503).json({ ok: false, message: 'Could not create delivery code right now.' });
+    }
+  }
+
   if (giftCodes.some((g) => g.codeHash === codeHash && !g.revoked)) {
     return res.status(409).json({ ok: false, message: 'An active delivery code with that value already exists.' });
   }
   const created: StoredGiftCode = {
-    id: `code_${crypto.randomUUID().slice(0, 8)}`,
+    id: createdId,
     codeHash,
-    codePreview: `${cleanCode.slice(0, 4)}-••••`,
-    type: type === 'tree' ? 'tree' : 'santa',
+    codePreview,
+    type: cleanType,
     recipientName: recipientName?.trim() || 'Dear Guest',
     giftName: giftName.trim().slice(0, 60),
     giftDescription: 'A specially assigned Evermore delivery.',
-    giftColor: type === 'tree' ? '#183b32' : '#681d2a',
+    giftColor: cleanType === 'tree' ? '#183b32' : '#681d2a',
     ribbonColor: '#c99d5a',
     letterText: letterText?.trim() || 'With warmest wishes from Evermore.',
     singleUse: singleUse !== false,
@@ -467,8 +646,8 @@ interface MailboxGift {
 
 const mailboxAccounts = new Map<string, MailboxAccount>();
 const mailboxTokens = new Map<string, { handle: string; expiresAt: number }>();
-const mailboxLetters: MailboxLetter[] = giftStore.getMailboxLetters() as MailboxLetter[];
-const mailboxGifts: MailboxGift[] = giftStore.getMailboxGifts() as MailboxGift[];
+const mailboxLetters: MailboxLetter[] = (giftStore ? giftStore.getMailboxLetters() : []) as MailboxLetter[];
+const mailboxGifts: MailboxGift[] = (giftStore ? giftStore.getMailboxGifts() : []) as MailboxGift[];
 const processedSendRequests = new Map<string, { at: number; payload: Record<string, unknown> }>();
 const MAILBOX_TOKEN_TTL_MS = 1000 * 60 * 60 * 24; // 24 hours
 const MAX_SEND_CACHE = 500;
@@ -488,12 +667,40 @@ function verifyPassphrase(passphrase: string, account: MailboxAccount): boolean 
   return crypto.timingSafeEqual(actual, expected);
 }
 
+async function getMailboxSessionAsync(req: express.Request): Promise<{ handle: string; displayName: string } | null> {
+  const auth = req.headers.authorization || '';
+  if (!auth.startsWith('Bearer ')) return null;
+  const token = auth.slice(7).trim();
+  if (!token) return null;
+  try {
+    const adapter = giftStorage.adapter;
+    if (adapter) {
+      const persisted = await adapter.getSession(token);
+      if (persisted) return persisted;
+    }
+  } catch {
+    // Fall through to null (never silently impersonate)
+    return null;
+  }
+  const entry = mailboxTokens.get(token);
+  if (!entry) return null;
+  if (Date.now() > entry.expiresAt) {
+    mailboxTokens.delete(token);
+    return null;
+  }
+  const acct = mailboxAccounts.get(entry.handle);
+  if (!acct) return null;
+  return { handle: acct.handle, displayName: acct.displayName };
+}
+
 function getMailboxSession(req: express.Request): { handle: string; displayName: string } | null {
   const auth = req.headers.authorization || '';
   if (!auth.startsWith('Bearer ')) return null;
   const token = auth.slice(7).trim();
-  const persisted = giftStore.getSession(token);
-  if (persisted) return persisted;
+  if (giftStore) {
+    const persisted = giftStore.getSessionSync(token);
+    if (persisted) return persisted;
+  }
   const entry = mailboxTokens.get(token);
   if (!entry) return null;
   if (Date.now() > entry.expiresAt) {
@@ -541,13 +748,26 @@ function sanitizeColor(raw: unknown, fallback: string): string {
 function getUnreadCountFor(handle: string): number {
   const unreadLetters = mailboxLetters.filter((l) => l.recipientHandle === handle && !l.read).length;
   const unopenedGifts = mailboxGifts.filter((g) => g.recipientHandle === handle && !g.unwrapped).length;
-  const pgCounts = giftStore.getUnreadCountsFor(handle);
+  const pgCounts = giftStore ? giftStore.getUnreadCountsForSync(handle) : { unopenedIncoming: 0, unreadThankYou: 0 };
   return unreadLetters + unopenedGifts + pgCounts.unopenedIncoming + pgCounts.unreadThankYou;
+}
+
+async function getUnreadCountForAsync(handle: string): Promise<number> {
+  if (usePgLegacy) {
+    const [mboxCount, pgCounts] = await Promise.all([
+      getMailboxUnreadCountPg(handle),
+      giftStorage.adapter
+        ? giftStorage.adapter.getUnreadCountsFor(handle)
+        : Promise.resolve({ unopenedIncoming: 0, unreadThankYou: 0 }),
+    ]);
+    return mboxCount + pgCounts.unopenedIncoming + pgCounts.unreadThankYou;
+  }
+  return getUnreadCountFor(handle);
 }
 
 app.post('/api/mailbox/session', async (req, res) => {
   const ip = req.ip || 'local';
-  if (isBucketRateLimited(`mbox_auth:${ip}`, 15, 60_000)) {
+  if (await isBucketRateLimitedAsync(`mbox_auth:${ip}`, 15, 60_000)) {
     return res.status(429).json({ ok: false, message: 'Too many mailbox unlock attempts. Please wait a moment.' });
   }
   const body = (req.body ?? {}) as { handle?: unknown; displayName?: unknown; passphrase?: unknown };
@@ -556,24 +776,40 @@ app.post('/api/mailbox/session', async (req, res) => {
   const passphrase = typeof body.passphrase === 'string' ? body.passphrase : '';
 
   try {
-    const result = await giftStore.createOrSignInAccount({
-      handle: rawHandle,
-      displayName,
-      passphrase,
-      onNewAccount: (acct) => {
-        seedWelcomeMail(acct.handle, acct.displayName);
-      },
-    });
-    const stored = giftStore.getAccount(result.account.handle);
-    if (stored) mailboxAccounts.set(stored.handle, stored);
-    mailboxTokens.set(result.token, { handle: result.account.handle, expiresAt: Date.now() + MAILBOX_TOKEN_TTL_MS });
+    const adapter = giftStorage.requireAdapter();
+    let result: { created: boolean; token: string; account: { handle: string; displayName: string } };
+    if (giftStore) {
+      result = await giftStore.createOrSignInAccount({
+        handle: rawHandle,
+        displayName,
+        passphrase,
+        onNewAccount: (acct) => {
+          seedWelcomeMail(acct.handle, acct.displayName);
+        },
+      });
+      const stored = giftStore.getAccount(result.account.handle);
+      if (stored) mailboxAccounts.set(stored.handle, stored);
+    } else {
+      result = await adapter.createOrSignInAccount({ handle: rawHandle, displayName, passphrase });
+      if (result.created) {
+        if (usePgLegacy) {
+          await seedWelcomeMailboxPg(result.account.handle, result.account.displayName);
+        } else {
+          seedWelcomeMail(result.account.handle, result.account.displayName);
+        }
+      }
+    }
+    if (!usePgLegacy) {
+      mailboxTokens.set(result.token, { handle: result.account.handle, expiresAt: Date.now() + MAILBOX_TOKEN_TTL_MS });
+    }
+    const unreadCount = await getUnreadCountForAsync(result.account.handle);
     return res.json({
       ok: true,
       created: result.created,
       token: result.token,
       account: result.account,
-      unreadCount: getUnreadCountFor(result.account.handle),
-      creatorAuth: giftStore.getCreatorAuthStatus(result.account.handle),
+      unreadCount,
+      creatorAuth: await adapter.getCreatorAuthStatus(result.account.handle),
     });
   } catch (err) {
     if (err instanceof StoreError) {
@@ -583,9 +819,31 @@ app.post('/api/mailbox/session', async (req, res) => {
   }
 });
 
-app.get('/api/mailbox', (req, res) => {
-  const session = getMailboxSession(req);
+app.get('/api/mailbox', async (req, res) => {
+  const session = await getMailboxSessionAsync(req);
   if (!session) return res.status(401).json({ ok: false, message: 'Please unlock your personal mailbox first.' });
+
+  if (usePgLegacy) {
+    try {
+      const [mbox, unreadCount] = await Promise.all([
+        getMailboxForUserPg(session.handle),
+        getUnreadCountForAsync(session.handle),
+      ]);
+      return res.json({
+        ok: true,
+        account: session,
+        unreadCount,
+        letters: mbox.letters,
+        gifts: mbox.gifts,
+        sentLetters: mbox.sentLetters,
+        sentGifts: mbox.sentGifts,
+        giftTypes: MAILBOX_GIFT_TYPES,
+      });
+    } catch (err) {
+      console.error('[EVERMORE] Mailbox load failed:', err);
+      return res.status(503).json({ ok: false, message: 'Could not load mailbox right now.' });
+    }
+  }
 
   const letters = mailboxLetters
     .filter((l) => l.recipientHandle === session.handle)
@@ -600,10 +858,22 @@ app.get('/api/mailbox', (req, res) => {
     .filter((g) => g.senderHandle === session.handle)
     .map(({ senderHandle: _omit, ...pub }) => pub);
 
+  let extraUnread = 0;
+  if (giftStorage.adapter) {
+    try {
+      const counts = await giftStorage.adapter.getUnreadCountsFor(session.handle);
+      extraUnread = counts.unopenedIncoming + counts.unreadThankYou;
+    } catch {
+      extraUnread = 0;
+    }
+  }
+  const unreadCount =
+    letters.filter((l) => !l.read).length + gifts.filter((g) => !g.unwrapped).length + extraUnread;
+
   return res.json({
     ok: true,
     account: session,
-    unreadCount: getUnreadCountFor(session.handle),
+    unreadCount,
     letters,
     gifts,
     sentLetters,
@@ -612,8 +882,8 @@ app.get('/api/mailbox', (req, res) => {
   });
 });
 
-app.post('/api/mailbox/open', (req, res) => {
-  const session = getMailboxSession(req);
+app.post('/api/mailbox/open', async (req, res) => {
+  const session = await getMailboxSessionAsync(req);
   if (!session) return res.status(401).json({ ok: false, message: 'Please unlock your personal mailbox first.' });
 
   const body = (req.body ?? {}) as { kind?: unknown; id?: unknown };
@@ -621,11 +891,35 @@ app.post('/api/mailbox/open', (req, res) => {
   const id = typeof body.id === 'string' ? body.id.trim() : '';
   if (!kind || !id) return res.status(400).json({ ok: false, message: 'Invalid mail item.' });
 
+  if (usePgLegacy) {
+    try {
+      if (kind === 'letter') {
+        const letter = await openMailboxLetterPg(session.handle, id);
+        if (!letter) return res.status(404).json({ ok: false, message: 'Letter not found in your mailbox.' });
+        return res.json({ ok: true, letter, unreadCount: await getUnreadCountForAsync(session.handle) });
+      }
+      const result = await unwrapMailboxGiftPg(session.handle, id);
+      if (result.status === 'not_found') return res.status(404).json({ ok: false, message: 'Gift not found in your mailbox.' });
+      if (result.status === 'already_claimed') {
+        return res.status(409).json({
+          ok: false,
+          alreadyClaimed: true,
+          message: 'This gift has already been unwrapped and claimed.',
+          unreadCount: await getUnreadCountForAsync(session.handle),
+        });
+      }
+      return res.json({ ok: true, gift: result.gift, unreadCount: await getUnreadCountForAsync(session.handle) });
+    } catch (err) {
+      console.error('[EVERMORE] Mailbox open failed:', err);
+      return res.status(503).json({ ok: false, message: 'Could not open mail item right now.' });
+    }
+  }
+
   if (kind === 'letter') {
     const item = mailboxLetters.find((l) => l.id === id && l.recipientHandle === session.handle);
     if (!item) return res.status(404).json({ ok: false, message: 'Letter not found in your mailbox.' });
     item.read = true;
-    giftStore.saveRawState();
+    giftStore?.saveRawState();
     const { recipientHandle: _omit, ...pub } = item;
     return res.json({ ok: true, letter: pub, unreadCount: getUnreadCountFor(session.handle) });
   } else {
@@ -641,16 +935,16 @@ app.post('/api/mailbox/open', (req, res) => {
     }
     item.unwrapped = true;
     item.unwrappedAt = new Date().toISOString();
-    giftStore.saveRawState();
+    giftStore?.saveRawState();
     const { recipientHandle: _omit, ...pub } = item;
     return res.json({ ok: true, gift: pub, unreadCount: getUnreadCountFor(session.handle) });
   }
 });
 
-app.post('/api/mailbox/send', (req, res) => {
-  const session = getMailboxSession(req);
+app.post('/api/mailbox/send', async (req, res) => {
+  const session = await getMailboxSessionAsync(req);
   if (!session) return res.status(401).json({ ok: false, message: 'Please unlock your personal mailbox first.' });
-  if (isBucketRateLimited(`mbox_send:${session.handle}`, 20, 60_000)) {
+  if (await isBucketRateLimitedAsync(`mbox_send:${session.handle}`, 20, 60_000)) {
     return res.status(429).json({ ok: false, message: 'You are sending mail very quickly. Please wait a moment.' });
   }
 
@@ -669,9 +963,18 @@ app.post('/api/mailbox/send', (req, res) => {
   // Duplicate-submission protection scoped per authenticated sender handle
   const rawReqId = typeof body.clientRequestId === 'string' ? body.clientRequestId.trim().slice(0, 64) : '';
   const dedupeKey = rawReqId ? `${session.handle}:${rawReqId}` : '';
-  if (dedupeKey && processedSendRequests.has(dedupeKey)) {
-    const cached = processedSendRequests.get(dedupeKey)!;
-    return res.json({ ...cached.payload, duplicateIgnored: true });
+  if (dedupeKey) {
+    if (usePgLegacy) {
+      try {
+        const cached = await getMailboxDedupePg(dedupeKey);
+        if (cached) return res.json({ ...cached, duplicateIgnored: true });
+      } catch {
+        // continue gracefully
+      }
+    } else if (processedSendRequests.has(dedupeKey)) {
+      const cached = processedSendRequests.get(dedupeKey)!;
+      return res.json({ ...cached.payload, duplicateIgnored: true });
+    }
   }
 
   const recipientHandle = typeof body.recipientHandle === 'string' ? normalizeHandle(body.recipientHandle) : '';
@@ -684,7 +987,8 @@ app.post('/api/mailbox/send', (req, res) => {
   if (kind === 'gift' && recipientHandle === session.handle) {
     return res.status(400).json({ ok: false, message: 'Please pick a friend’s postbox handle to send a wrapped gift.' });
   }
-  if (!mailboxAccounts.has(recipientHandle) && !giftStore.getAccount(recipientHandle)) {
+  const existsInAdapter = giftStorage.adapter ? await giftStorage.adapter.accountExists(recipientHandle) : false;
+  if (!mailboxAccounts.has(recipientHandle) && !existsInAdapter) {
     return res.status(404).json({
       ok: false,
       message: `No mailbox exists yet for @${recipientHandle}. Ask them to unlock their postbox first.`,
@@ -711,7 +1015,7 @@ app.post('/api/mailbox/send', (req, res) => {
         ? body.giftName.trim().slice(0, 48)
         : selectedType.name;
     createdId = `gft_${crypto.randomUUID().slice(0, 10)}`;
-    mailboxGifts.unshift({
+    const giftEntry = {
       id: createdId,
       recipientHandle,
       senderHandle: session.handle,
@@ -722,25 +1026,30 @@ app.post('/api/mailbox/send', (req, res) => {
       note: message,
       wrapColor: sanitizeColor(body.wrapColor, selectedType.defaultWrapColor),
       ribbonColor: sanitizeColor(body.ribbonColor, selectedType.ribbonColor),
-      unwrapped: false,
-      createdAt: now,
-    });
+    };
+    if (usePgLegacy) {
+      await sendMailboxGiftPg(giftEntry);
+    } else {
+      mailboxGifts.unshift({ ...giftEntry, unwrapped: false, createdAt: now });
+    }
   } else {
     const subject = typeof body.subject === 'string' && body.subject.trim()
       ? body.subject.trim().slice(0, 64)
       : `Holiday note from ${session.displayName}`;
     createdId = `ltr_${crypto.randomUUID().slice(0, 10)}`;
-    mailboxLetters.unshift({
+    const letterEntry = {
       id: createdId,
       recipientHandle,
       senderHandle: session.handle,
       senderName: session.displayName,
       subject,
       body: message,
-      sealColor: '#9c1722',
-      read: false,
-      createdAt: now,
-    });
+    };
+    if (usePgLegacy) {
+      await sendMailboxLetterPg(letterEntry);
+    } else {
+      mailboxLetters.unshift({ ...letterEntry, sealColor: '#9c1722', read: false, createdAt: now });
+    }
   }
 
   const payload = {
@@ -749,22 +1058,26 @@ app.post('/api/mailbox/send', (req, res) => {
     deliveredTo: recipientHandle,
     kind,
     recipientExists: true,
-    unreadCount: getUnreadCountFor(session.handle),
+    unreadCount: await getUnreadCountForAsync(session.handle),
   };
 
   if (dedupeKey) {
-    if (processedSendRequests.size >= MAX_SEND_CACHE) {
-      const oldestKey = processedSendRequests.keys().next().value;
-      if (oldestKey) processedSendRequests.delete(oldestKey);
+    if (usePgLegacy) {
+      await setMailboxDedupePg(dedupeKey, payload).catch(() => {});
+    } else {
+      if (processedSendRequests.size >= MAX_SEND_CACHE) {
+        const oldestKey = processedSendRequests.keys().next().value;
+        if (oldestKey) processedSendRequests.delete(oldestKey);
+      }
+      processedSendRequests.set(dedupeKey, { at: Date.now(), payload });
     }
-    processedSendRequests.set(dedupeKey, { at: Date.now(), payload });
   }
 
-  giftStore.saveRawState();
+  giftStore?.saveRawState();
   return res.json(payload);
 });
 
-// --- Personalized Gifts & New Year Surprises API (Persistent, server-authorized, code-hashed!) ---
+// --- Personalized Gifts & New Year Surprises API (Dual Storage: Supabase PostgreSQL / Local JSON) ---
 function handleStoreErr(res: express.Response, err: unknown) {
   if (err instanceof StoreError) {
     return res.status(err.status).json({ ok: false, code: err.code, message: err.message });
@@ -772,80 +1085,134 @@ function handleStoreErr(res: express.Response, err: unknown) {
   return res.status(500).json({ ok: false, message: 'Something went wrong in the Gift Atelier. Please try again.' });
 }
 
-app.get('/api/gifts/session', (req, res) => {
-  const session = getMailboxSession(req);
-  if (!session) return res.status(401).json({ ok: false, message: 'Please sign in with your Evermore handle first.' });
-  const creatorAuth = giftStore.getCreatorAuthStatus(session.handle);
-  const unread = giftStore.getUnreadCountsFor(session.handle);
-  return res.json({ ok: true, account: session, creatorAuth, unread });
+app.get('/api/gifts/session', async (req, res) => {
+  try {
+    const adapter = giftStorage.requireAdapter();
+    const session = await getMailboxSessionAsync(req);
+    if (!session) return res.status(401).json({ ok: false, message: 'Please sign in with your Evermore handle first.' });
+    const [creatorAuth, unread] = await Promise.all([
+      adapter.getCreatorAuthStatus(session.handle),
+      adapter.getUnreadCountsFor(session.handle),
+    ]);
+    return res.json({ ok: true, account: session, creatorAuth, unread, storageMode: adapter.mode });
+  } catch (err) {
+    return handleStoreErr(res, err);
+  }
 });
 
 app.post('/api/gifts/creator/unlock', async (req, res) => {
-  const session = getMailboxSession(req);
-  if (!session) return res.status(401).json({ ok: false, message: 'Please sign in first.' });
-  const ip = req.ip || 'local';
-  if (isBucketRateLimited(`creator_auth:${ip}`, 8, 60_000)) {
-    return res.status(429).json({ ok: false, message: 'Too many creator unlock attempts. Please wait a minute.' });
-  }
   try {
+    const adapter = giftStorage.requireAdapter();
+    const session = await getMailboxSessionAsync(req);
+    if (!session) return res.status(401).json({ ok: false, message: 'Please sign in first.' });
+    const ip = req.ip || 'local';
+    if (await isBucketRateLimitedAsync(`creator_auth:${ip}`, 8, 60_000)) {
+      return res.status(429).json({ ok: false, message: 'Too many creator unlock attempts. Please wait a minute.' });
+    }
     const passcode = typeof req.body?.passcode === 'string' ? req.body.passcode : '';
-    await giftStore.unlockCreatorWithPasscode(session.handle, passcode);
-    return res.json({ ok: true, creatorAuth: giftStore.getCreatorAuthStatus(session.handle) });
+    await adapter.unlockCreatorWithPasscode(session.handle, passcode);
+    return res.json({ ok: true, creatorAuth: await adapter.getCreatorAuthStatus(session.handle) });
   } catch (err) {
     return handleStoreErr(res, err);
   }
 });
 
 app.post('/api/gifts/creator/claim', async (req, res) => {
-  const session = getMailboxSession(req);
-  if (!session) return res.status(401).json({ ok: false, message: 'Please sign in first.' });
   try {
-    await giftStore.claimFirstRunCreator(session.handle);
-    return res.json({ ok: true, creatorAuth: giftStore.getCreatorAuthStatus(session.handle) });
+    const adapter = giftStorage.requireAdapter();
+    const session = await getMailboxSessionAsync(req);
+    if (!session) return res.status(401).json({ ok: false, message: 'Please sign in first.' });
+    await adapter.claimFirstRunCreator(session.handle);
+    return res.json({ ok: true, creatorAuth: await adapter.getCreatorAuthStatus(session.handle) });
   } catch (err) {
     return handleStoreErr(res, err);
   }
 });
 
-app.get('/api/gifts/creator/lookup', (req, res) => {
-  const session = getMailboxSession(req);
-  if (!session) return res.status(401).json({ ok: false, message: 'Please sign in first.' });
-  if (!giftStore.isAuthorizedCreator(session.handle)) {
-    return res.status(403).json({ ok: false, message: 'Authorized creator access required.' });
+app.get('/api/gifts/creator/lookup', async (req, res) => {
+  try {
+    const adapter = giftStorage.requireAdapter();
+    const session = await getMailboxSessionAsync(req);
+    if (!session) return res.status(401).json({ ok: false, message: 'Please sign in first.' });
+    if (!(await adapter.isAuthorizedCreator(session.handle))) {
+      return res.status(403).json({ ok: false, message: 'Authorized creator access required.' });
+    }
+    if (await isBucketRateLimitedAsync(`gift_lookup:${session.handle}`, 25, 60_000)) {
+      return res.status(429).json({ ok: false, message: 'Too many lookups. Please pause briefly.' });
+    }
+    const handle = typeof req.query.handle === 'string' ? req.query.handle : '';
+    return res.json({ ok: true, ...(await adapter.lookupRecipientByExactHandle(handle)) });
+  } catch (err) {
+    return handleStoreErr(res, err);
   }
-  if (isBucketRateLimited(`gift_lookup:${session.handle}`, 25, 60_000)) {
-    return res.status(429).json({ ok: false, message: 'Too many lookups. Please pause briefly.' });
-  }
-  const handle = typeof req.query.handle === 'string' ? req.query.handle : '';
-  return res.json({ ok: true, ...giftStore.lookupRecipientByExactHandle(handle) });
 });
 
-app.get('/api/gifts/creator/gifts', (req, res) => {
-  const session = getMailboxSession(req);
-  if (!session) return res.status(401).json({ ok: false, message: 'Please sign in first.' });
+// Creator Recipients CRUD
+app.get('/api/gifts/creator/recipients', async (req, res) => {
   try {
-    return res.json({ ok: true, ...giftStore.listCreatorGifts(session) });
+    const adapter = giftStorage.requireAdapter();
+    const session = await getMailboxSessionAsync(req);
+    if (!session) return res.status(401).json({ ok: false, message: 'Please sign in first.' });
+    return res.json({ ok: true, recipients: await adapter.listRecipients(session) });
+  } catch (err) {
+    return handleStoreErr(res, err);
+  }
+});
+
+app.post('/api/gifts/creator/recipients', async (req, res) => {
+  try {
+    const adapter = giftStorage.requireAdapter();
+    const session = await getMailboxSessionAsync(req);
+    if (!session) return res.status(401).json({ ok: false, message: 'Please sign in first.' });
+    const recipient = await adapter.upsertRecipient(session, req.body ?? {});
+    return res.json({ ok: true, recipient });
+  } catch (err) {
+    return handleStoreErr(res, err);
+  }
+});
+
+app.delete('/api/gifts/creator/recipients/:id', async (req, res) => {
+  try {
+    const adapter = giftStorage.requireAdapter();
+    const session = await getMailboxSessionAsync(req);
+    if (!session) return res.status(401).json({ ok: false, message: 'Please sign in first.' });
+    await adapter.deleteRecipient(session, req.params.id);
+    return res.json({ ok: true });
+  } catch (err) {
+    return handleStoreErr(res, err);
+  }
+});
+
+// Creator Gifts & Drafts
+app.get('/api/gifts/creator/gifts', async (req, res) => {
+  try {
+    const adapter = giftStorage.requireAdapter();
+    const session = await getMailboxSessionAsync(req);
+    if (!session) return res.status(401).json({ ok: false, message: 'Please sign in first.' });
+    return res.json({ ok: true, ...(await adapter.listCreatorGifts(session)) });
   } catch (err) {
     return handleStoreErr(res, err);
   }
 });
 
 app.post('/api/gifts/creator/drafts', async (req, res) => {
-  const session = getMailboxSession(req);
-  if (!session) return res.status(401).json({ ok: false, message: 'Please sign in first.' });
   try {
-    const gift = await giftStore.upsertDraft(session, req.body ?? {});
+    const adapter = giftStorage.requireAdapter();
+    const session = await getMailboxSessionAsync(req);
+    if (!session) return res.status(401).json({ ok: false, message: 'Please sign in first.' });
+    const gift = await adapter.upsertDraft(session, req.body ?? {});
     return res.json({ ok: true, gift });
   } catch (err) {
     return handleStoreErr(res, err);
   }
 });
 
-app.get('/api/gifts/creator/drafts/:id', (req, res) => {
-  const session = getMailboxSession(req);
-  if (!session) return res.status(401).json({ ok: false, message: 'Please sign in first.' });
+app.get('/api/gifts/creator/drafts/:id', async (req, res) => {
   try {
-    const gift = giftStore.getCreatorDraft(session, req.params.id);
+    const adapter = giftStorage.requireAdapter();
+    const session = await getMailboxSessionAsync(req);
+    if (!session) return res.status(401).json({ ok: false, message: 'Please sign in first.' });
+    const gift = await adapter.getCreatorDraft(session, req.params.id);
     return res.json({ ok: true, gift });
   } catch (err) {
     return handleStoreErr(res, err);
@@ -853,21 +1220,41 @@ app.get('/api/gifts/creator/drafts/:id', (req, res) => {
 });
 
 app.delete('/api/gifts/creator/drafts/:id', async (req, res) => {
-  const session = getMailboxSession(req);
-  if (!session) return res.status(401).json({ ok: false, message: 'Please sign in first.' });
   try {
-    await giftStore.deleteDraft(session, req.params.id);
+    const adapter = giftStorage.requireAdapter();
+    const session = await getMailboxSessionAsync(req);
+    if (!session) return res.status(401).json({ ok: false, message: 'Please sign in first.' });
+    await adapter.deleteDraft(session, req.params.id);
     return res.json({ ok: true });
   } catch (err) {
     return handleStoreErr(res, err);
   }
 });
 
-app.post('/api/gifts/creator/drafts/:id/finalize', async (req, res) => {
-  const session = getMailboxSession(req);
-  if (!session) return res.status(401).json({ ok: false, message: 'Please sign in first.' });
+app.post('/api/gifts/creator/gifts/:id/publish', async (req, res) => {
   try {
-    const result = await giftStore.finalizeGift(session, req.params.id);
+    const adapter = giftStorage.requireAdapter();
+    const session = await getMailboxSessionAsync(req);
+    if (!session) return res.status(401).json({ ok: false, message: 'Please sign in first.' });
+    const gift = await adapter.setGiftPublished(session, req.params.id, Boolean(req.body?.isPublished));
+    return res.json({ ok: true, gift });
+  } catch (err) {
+    return handleStoreErr(res, err);
+  }
+});
+
+app.post('/api/gifts/creator/drafts/:id/finalize', async (req, res) => {
+  try {
+    const adapter = giftStorage.requireAdapter();
+    const session = await getMailboxSessionAsync(req);
+    if (!session) return res.status(401).json({ ok: false, message: 'Please sign in first.' });
+    const result = await adapter.finalizeGift(session, req.params.id, {
+      codeType: req.body?.codeType === 'SHARED' ? 'SHARED' : 'PRIVATE',
+      usageLimit: typeof req.body?.usageLimit === 'number' ? req.body.usageLimit : null,
+      expiresAt: typeof req.body?.expiresAt === 'string' ? req.body.expiresAt : null,
+      intendedHandle: typeof req.body?.intendedHandle === 'string' ? req.body.intendedHandle : null,
+      intendedRecipientId: typeof req.body?.intendedRecipientId === 'string' ? req.body.intendedRecipientId : null,
+    });
     // Never log result.plaintextCode!
     return res.json({ ok: true, ...result });
   } catch (err) {
@@ -875,11 +1262,159 @@ app.post('/api/gifts/creator/drafts/:id/finalize', async (req, res) => {
   }
 });
 
-app.post('/api/gifts/creator/gifts/:id/mark-sent', async (req, res) => {
-  const session = getMailboxSession(req);
-  if (!session) return res.status(401).json({ ok: false, message: 'Please sign in first.' });
+app.post('/api/gifts/creator/gifts/:id/codes', async (req, res) => {
   try {
-    const gift = await giftStore.confirmGiftSentExternally(session, req.params.id);
+    const adapter = giftStorage.requireAdapter();
+    const session = await getMailboxSessionAsync(req);
+    if (!session) return res.status(401).json({ ok: false, message: 'Please sign in first.' });
+    const result = await adapter.issueGiftCode(session, req.params.id, {
+      codeType: req.body?.codeType === 'SHARED' ? 'SHARED' : 'PRIVATE',
+      usageLimit: typeof req.body?.usageLimit === 'number' ? req.body.usageLimit : null,
+      expiresAt: typeof req.body?.expiresAt === 'string' ? req.body.expiresAt : null,
+      intendedHandle: typeof req.body?.intendedHandle === 'string' ? req.body.intendedHandle : null,
+      intendedRecipientId: typeof req.body?.intendedRecipientId === 'string' ? req.body.intendedRecipientId : null,
+    });
+    // Never log result.plaintextCode!
+    return res.json({ ok: true, ...result });
+  } catch (err) {
+    return handleStoreErr(res, err);
+  }
+});
+
+app.get('/api/gifts/creator/codes', async (req, res) => {
+  try {
+    const adapter = giftStorage.requireAdapter();
+    const session = await getMailboxSessionAsync(req);
+    if (!session) return res.status(401).json({ ok: false, message: 'Please sign in first.' });
+    const giftId = typeof req.query.giftId === 'string' ? req.query.giftId : undefined;
+    return res.json({ ok: true, codes: await adapter.listGiftCodes(session, giftId) });
+  } catch (err) {
+    return handleStoreErr(res, err);
+  }
+});
+
+app.post('/api/gifts/creator/codes/:codeId/revoke', async (req, res) => {
+  try {
+    const adapter = giftStorage.requireAdapter();
+    const session = await getMailboxSessionAsync(req);
+    if (!session) return res.status(401).json({ ok: false, message: 'Please sign in first.' });
+    const code = await adapter.revokeGiftCode(session, req.params.codeId);
+    return res.json({ ok: true, code });
+  } catch (err) {
+    return handleStoreErr(res, err);
+  }
+});
+
+app.get('/api/gifts/creator/redemptions', async (req, res) => {
+  try {
+    const adapter = giftStorage.requireAdapter();
+    const session = await getMailboxSessionAsync(req);
+    if (!session) return res.status(401).json({ ok: false, message: 'Please sign in first.' });
+    const giftId = typeof req.query.giftId === 'string' ? req.query.giftId : undefined;
+    return res.json({ ok: true, redemptions: await adapter.listRedemptionHistory(session, giftId) });
+  } catch (err) {
+    return handleStoreErr(res, err);
+  }
+});
+
+app.get('/api/gifts/creator/export', async (req, res) => {
+  try {
+    const adapter = giftStorage.requireAdapter();
+    const session = await getMailboxSessionAsync(req);
+    if (!session) return res.status(401).json({ ok: false, message: 'Please sign in first.' });
+    const payload = await adapter.exportCreatorRegistry(session);
+    res.setHeader('Content-Disposition', 'attachment; filename="evermore-gift-registry.json"');
+    return res.json({ ok: true, export: payload });
+  } catch (err) {
+    return handleStoreErr(res, err);
+  }
+});
+
+// Letters & Memories CRUD (creator write, strictly isolated read)
+app.get('/api/gifts/creator/letters', async (req, res) => {
+  try {
+    const adapter = giftStorage.requireAdapter();
+    const session = await getMailboxSessionAsync(req);
+    if (!session) return res.status(401).json({ ok: false, message: 'Please sign in first.' });
+    if (!(await adapter.isAuthorizedCreator(session.handle))) {
+      return res.status(403).json({ ok: false, message: 'Authorized creator access required.' });
+    }
+    const giftId = typeof req.query.giftId === 'string' ? req.query.giftId : undefined;
+    return res.json({ ok: true, letters: await adapter.listLettersForUser(session, giftId) });
+  } catch (err) {
+    return handleStoreErr(res, err);
+  }
+});
+
+app.post('/api/gifts/creator/letters', async (req, res) => {
+  try {
+    const adapter = giftStorage.requireAdapter();
+    const session = await getMailboxSessionAsync(req);
+    if (!session) return res.status(401).json({ ok: false, message: 'Please sign in first.' });
+    const letter = await adapter.upsertLetter(session, req.body ?? {});
+    return res.json({ ok: true, letter });
+  } catch (err) {
+    return handleStoreErr(res, err);
+  }
+});
+
+app.delete('/api/gifts/creator/letters/:id', async (req, res) => {
+  try {
+    const adapter = giftStorage.requireAdapter();
+    const session = await getMailboxSessionAsync(req);
+    if (!session) return res.status(401).json({ ok: false, message: 'Please sign in first.' });
+    await adapter.deleteLetter(session, req.params.id);
+    return res.json({ ok: true });
+  } catch (err) {
+    return handleStoreErr(res, err);
+  }
+});
+
+app.get('/api/gifts/creator/memories', async (req, res) => {
+  try {
+    const adapter = giftStorage.requireAdapter();
+    const session = await getMailboxSessionAsync(req);
+    if (!session) return res.status(401).json({ ok: false, message: 'Please sign in first.' });
+    if (!(await adapter.isAuthorizedCreator(session.handle))) {
+      return res.status(403).json({ ok: false, message: 'Authorized creator access required.' });
+    }
+    const giftId = typeof req.query.giftId === 'string' ? req.query.giftId : undefined;
+    return res.json({ ok: true, memories: await adapter.listMemoriesForUser(session, giftId) });
+  } catch (err) {
+    return handleStoreErr(res, err);
+  }
+});
+
+app.post('/api/gifts/creator/memories', async (req, res) => {
+  try {
+    const adapter = giftStorage.requireAdapter();
+    const session = await getMailboxSessionAsync(req);
+    if (!session) return res.status(401).json({ ok: false, message: 'Please sign in first.' });
+    const memory = await adapter.upsertMemory(session, req.body ?? {});
+    return res.json({ ok: true, memory });
+  } catch (err) {
+    return handleStoreErr(res, err);
+  }
+});
+
+app.delete('/api/gifts/creator/memories/:id', async (req, res) => {
+  try {
+    const adapter = giftStorage.requireAdapter();
+    const session = await getMailboxSessionAsync(req);
+    if (!session) return res.status(401).json({ ok: false, message: 'Please sign in first.' });
+    await adapter.deleteMemory(session, req.params.id);
+    return res.json({ ok: true });
+  } catch (err) {
+    return handleStoreErr(res, err);
+  }
+});
+
+app.post('/api/gifts/creator/gifts/:id/mark-sent', async (req, res) => {
+  try {
+    const adapter = giftStorage.requireAdapter();
+    const session = await getMailboxSessionAsync(req);
+    if (!session) return res.status(401).json({ ok: false, message: 'Please sign in first.' });
+    const gift = await adapter.confirmGiftSentExternally(session, req.params.id);
     return res.json({ ok: true, gift });
   } catch (err) {
     return handleStoreErr(res, err);
@@ -887,10 +1422,11 @@ app.post('/api/gifts/creator/gifts/:id/mark-sent', async (req, res) => {
 });
 
 app.post('/api/gifts/creator/gifts/:id/regenerate-code', async (req, res) => {
-  const session = getMailboxSession(req);
-  if (!session) return res.status(401).json({ ok: false, message: 'Please sign in first.' });
   try {
-    const result = await giftStore.regenerateGiftCode(session, req.params.id);
+    const adapter = giftStorage.requireAdapter();
+    const session = await getMailboxSessionAsync(req);
+    if (!session) return res.status(401).json({ ok: false, message: 'Please sign in first.' });
+    const result = await adapter.regenerateGiftCode(session, req.params.id);
     // Never log result.plaintextCode!
     return res.json({ ok: true, ...result });
   } catch (err) {
@@ -899,26 +1435,31 @@ app.post('/api/gifts/creator/gifts/:id/regenerate-code', async (req, res) => {
 });
 
 app.post('/api/gifts/creator/thank-you/:giftId/read', async (req, res) => {
-  const session = getMailboxSession(req);
-  if (!session) return res.status(401).json({ ok: false, message: 'Please sign in first.' });
   try {
-    const letter = await giftStore.markThankYouRead(session, req.params.giftId);
+    const adapter = giftStorage.requireAdapter();
+    const session = await getMailboxSessionAsync(req);
+    if (!session) return res.status(401).json({ ok: false, message: 'Please sign in first.' });
+    const letter = await adapter.markThankYouRead(session, req.params.giftId);
     return res.json({ ok: true, letter });
   } catch (err) {
     return handleStoreErr(res, err);
   }
 });
 
-app.post('/api/gifts/redeem/preview', (req, res) => {
-  const session = getMailboxSession(req);
-  if (!session) return res.status(401).json({ ok: false, message: 'Please sign in first to check a gift code.' });
-  const ip = req.ip || 'local';
-  if (isBucketRateLimited(`gift_redeem:${ip}`, 10, 60_000) || isBucketRateLimited(`gift_redeem_u:${session.handle}`, 10, 60_000)) {
-    return res.status(429).json({ ok: false, message: 'Too many code attempts. Please wait a moment before trying again.' });
-  }
+app.post('/api/gifts/redeem/preview', async (req, res) => {
   try {
+    const adapter = giftStorage.requireAdapter();
+    const session = await getMailboxSessionAsync(req);
+    if (!session) return res.status(401).json({ ok: false, message: 'Please sign in first to check a gift code.' });
+    const ip = req.ip || 'local';
+    if (
+      (await isBucketRateLimitedAsync(`gift_redeem:${ip}`, 10, 60_000)) ||
+      (await isBucketRateLimitedAsync(`gift_redeem_u:${session.handle}`, 10, 60_000))
+    ) {
+      return res.status(429).json({ ok: false, message: 'Too many code attempts. Please wait a moment before trying again.' });
+    }
     const code = typeof req.body?.code === 'string' ? req.body.code : '';
-    const preview = giftStore.previewCodeForAccount(session, code);
+    const preview = await adapter.previewCodeForAccount(session, code);
     return res.json({ ok: true, preview });
   } catch (err) {
     return handleStoreErr(res, err);
@@ -926,36 +1467,77 @@ app.post('/api/gifts/redeem/preview', (req, res) => {
 });
 
 app.post('/api/gifts/redeem', async (req, res) => {
-  const session = getMailboxSession(req);
-  if (!session) return res.status(401).json({ ok: false, message: 'Please sign in first to redeem a gift.' });
-  const ip = req.ip || 'local';
-  if (isBucketRateLimited(`gift_redeem:${ip}`, 10, 60_000) || isBucketRateLimited(`gift_redeem_u:${session.handle}`, 10, 60_000)) {
-    return res.status(429).json({ ok: false, message: 'Too many code attempts. Please wait a moment before trying again.' });
-  }
   try {
+    const adapter = giftStorage.requireAdapter();
+    const session = await getMailboxSessionAsync(req);
+    if (!session) return res.status(401).json({ ok: false, message: 'Please sign in first to redeem a gift.' });
+    const ip = req.ip || 'local';
+    if (
+      (await isBucketRateLimitedAsync(`gift_redeem:${ip}`, 10, 60_000)) ||
+      (await isBucketRateLimitedAsync(`gift_redeem_u:${session.handle}`, 10, 60_000))
+    ) {
+      return res.status(429).json({ ok: false, message: 'Too many code attempts. Please wait a moment before trying again.' });
+    }
     const code = typeof req.body?.code === 'string' ? req.body.code : '';
-    const result = await giftStore.redeemCode(session, code);
+    const result = await adapter.redeemCode(session, code);
     return res.json({ ok: true, ...result });
   } catch (err) {
     return handleStoreErr(res, err);
   }
 });
 
-app.get('/api/gifts/incoming', (req, res) => {
-  const session = getMailboxSession(req);
-  if (!session) return res.status(401).json({ ok: false, message: 'Please sign in first.' });
+app.get('/api/gifts/incoming', async (req, res) => {
   try {
-    return res.json({ ok: true, ...giftStore.listIncomingGifts(session) });
+    const adapter = giftStorage.requireAdapter();
+    const session = await getMailboxSessionAsync(req);
+    if (!session) return res.status(401).json({ ok: false, message: 'Please sign in first.' });
+    return res.json({ ok: true, ...(await adapter.listIncomingGifts(session)) });
   } catch (err) {
     return handleStoreErr(res, err);
   }
 });
 
-app.get('/api/gifts/:id', (req, res) => {
-  const session = getMailboxSession(req);
-  if (!session) return res.status(401).json({ ok: false, message: 'Please sign in first.' });
+app.get('/api/gifts/my-letters', async (req, res) => {
   try {
-    const gift = giftStore.getGiftByIdForUser(session, req.params.id);
+    const adapter = giftStorage.requireAdapter();
+    const session = await getMailboxSessionAsync(req);
+    if (!session) return res.status(401).json({ ok: false, message: 'Please sign in first.' });
+    return res.json({ ok: true, letters: await adapter.listLettersForUser(session) });
+  } catch (err) {
+    return handleStoreErr(res, err);
+  }
+});
+
+app.get('/api/gifts/:id/letters', async (req, res) => {
+  try {
+    const adapter = giftStorage.requireAdapter();
+    const session = await getMailboxSessionAsync(req);
+    if (!session) return res.status(401).json({ ok: false, message: 'Please sign in first.' });
+    await adapter.getGiftByIdForUser(session, req.params.id);
+    return res.json({ ok: true, letters: await adapter.listLettersForUser(session, req.params.id) });
+  } catch (err) {
+    return handleStoreErr(res, err);
+  }
+});
+
+app.get('/api/gifts/:id/memories', async (req, res) => {
+  try {
+    const adapter = giftStorage.requireAdapter();
+    const session = await getMailboxSessionAsync(req);
+    if (!session) return res.status(401).json({ ok: false, message: 'Please sign in first.' });
+    await adapter.getGiftByIdForUser(session, req.params.id);
+    return res.json({ ok: true, memories: await adapter.listMemoriesForUser(session, req.params.id) });
+  } catch (err) {
+    return handleStoreErr(res, err);
+  }
+});
+
+app.get('/api/gifts/:id', async (req, res) => {
+  try {
+    const adapter = giftStorage.requireAdapter();
+    const session = await getMailboxSessionAsync(req);
+    if (!session) return res.status(401).json({ ok: false, message: 'Please sign in first.' });
+    const gift = await adapter.getGiftByIdForUser(session, req.params.id);
     return res.json({ ok: true, gift });
   } catch (err) {
     return handleStoreErr(res, err);
@@ -963,10 +1545,11 @@ app.get('/api/gifts/:id', (req, res) => {
 });
 
 app.post('/api/gifts/:id/open', async (req, res) => {
-  const session = getMailboxSession(req);
-  if (!session) return res.status(401).json({ ok: false, message: 'Please sign in first.' });
   try {
-    const gift = await giftStore.openReceivedGift(session, req.params.id);
+    const adapter = giftStorage.requireAdapter();
+    const session = await getMailboxSessionAsync(req);
+    if (!session) return res.status(401).json({ ok: false, message: 'Please sign in first.' });
+    const gift = await adapter.openReceivedGift(session, req.params.id);
     return res.json({ ok: true, gift });
   } catch (err) {
     return handleStoreErr(res, err);
@@ -974,11 +1557,11 @@ app.post('/api/gifts/:id/open', async (req, res) => {
 });
 
 app.post('/api/gifts/:id/reaction', async (req, res) => {
-  const session = getMailboxSession(req);
-  if (!session) return res.status(401).json({ ok: false, message: 'Please sign in first.' });
   try {
-    const reaction = req.body?.reaction;
-    const gift = await giftStore.setGiftReaction(session, req.params.id, reaction);
+    const adapter = giftStorage.requireAdapter();
+    const session = await getMailboxSessionAsync(req);
+    if (!session) return res.status(401).json({ ok: false, message: 'Please sign in first.' });
+    const gift = await adapter.setGiftReaction(session, req.params.id, req.body?.reaction);
     return res.json({ ok: true, gift });
   } catch (err) {
     return handleStoreErr(res, err);
@@ -986,10 +1569,11 @@ app.post('/api/gifts/:id/reaction', async (req, res) => {
 });
 
 app.post('/api/gifts/:id/keep', async (req, res) => {
-  const session = getMailboxSession(req);
-  if (!session) return res.status(401).json({ ok: false, message: 'Please sign in first.' });
   try {
-    const result = await giftStore.keepGiftInCollection(session, req.params.id);
+    const adapter = giftStorage.requireAdapter();
+    const session = await getMailboxSessionAsync(req);
+    if (!session) return res.status(401).json({ ok: false, message: 'Please sign in first.' });
+    const result = await adapter.keepGiftInCollection(session, req.params.id);
     return res.json({ ok: true, ...result });
   } catch (err) {
     return handleStoreErr(res, err);
@@ -997,10 +1581,11 @@ app.post('/api/gifts/:id/keep', async (req, res) => {
 });
 
 app.post('/api/gifts/:id/thank-you', async (req, res) => {
-  const session = getMailboxSession(req);
-  if (!session) return res.status(401).json({ ok: false, message: 'Please sign in first.' });
   try {
-    const result = await giftStore.submitThankYouLetter(session, req.params.id, req.body ?? {});
+    const adapter = giftStorage.requireAdapter();
+    const session = await getMailboxSessionAsync(req);
+    if (!session) return res.status(401).json({ ok: false, message: 'Please sign in first.' });
+    const result = await adapter.submitThankYouLetter(session, req.params.id, req.body ?? {});
     return res.json({ ok: true, ...result });
   } catch (err) {
     return handleStoreErr(res, err);
@@ -1136,8 +1721,24 @@ async function startServer() {
   }
 
   server.listen(PORT, '0.0.0.0', () => {
-    console.log(`EVERMORE server running at http://localhost:${PORT}`);
+    console.log(`EVERMORE server running at http://localhost:${PORT} (gift storage: ${giftStorage.mode}/${giftStorage.provider})`);
   });
+
+  const shutdown = (signal: string) => {
+    console.log(`[EVERMORE] Received ${signal}; shutting down gracefully...`);
+    wss.close();
+    server.close(async () => {
+      try {
+        await giftStorage.adapter?.close();
+      } catch {
+        // ignore close error
+      }
+      process.exit(0);
+    });
+    setTimeout(() => process.exit(1), 5000).unref();
+  };
+  process.on('SIGTERM', () => shutdown('SIGTERM'));
+  process.on('SIGINT', () => shutdown('SIGINT'));
 }
 
 startServer();

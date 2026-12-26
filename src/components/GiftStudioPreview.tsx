@@ -925,18 +925,26 @@ export const GiftStudioPreview: React.FC<GiftStudioPreviewProps> = ({
         const lidT = st === 'sealed' || st === 'untie' ? 0 : 1;
         const revealT = st === 'revealed' ? 1 : 0;
 
-        parcelBuilt.ribbonGroup.position.y += (ribT * 1.4 - parcelBuilt.ribbonGroup.position.y) * Math.min(1, dt * 5);
-        parcelBuilt.ribbonGroup.visible = st !== 'revealed';
-        parcelBuilt.lid.position.y += (0.84 + lidT * 1.15 - parcelBuilt.lid.position.y) * Math.min(1, dt * 5);
-        parcelBuilt.lid.rotation.x += (-lidT * 0.85 - parcelBuilt.lid.rotation.x) * Math.min(1, dt * 5);
-        parcelBuilt.group.scale.lerp(new THREE.Vector3(revealT ? 0.01 : 1, revealT ? 0.01 : 1, revealT ? 0.01 : 1), Math.min(1, dt * 5));
-        parcelBuilt.group.visible = parcelBuilt.group.scale.x > 0.05;
+        if (st === 'revealed') {
+          parcelBuilt.ribbonGroup.visible = false;
+          parcelBuilt.group.visible = false;
+          itemBuilt.group.visible = true;
+          itemBuilt.group.position.y = 0.04 + Math.sin(elapsed * 2.1) * 0.03;
+          itemBuilt.group.scale.lerp(new THREE.Vector3(1.06, 1.06, 1.06), Math.min(1, dt * 10));
+          camera.position.lerp(new THREE.Vector3(0, compact ? 1.52 : 1.65, compact ? 3.25 : 3.5), Math.min(1, dt * 6));
+          camera.lookAt(0, 0.68, 0);
+        } else {
+          parcelBuilt.ribbonGroup.position.y += (ribT * 1.4 - parcelBuilt.ribbonGroup.position.y) * Math.min(1, dt * 6);
+          parcelBuilt.ribbonGroup.visible = st !== 'unwrap';
+          parcelBuilt.lid.position.y += (0.84 + lidT * 1.15 - parcelBuilt.lid.position.y) * Math.min(1, dt * 6);
+          parcelBuilt.lid.rotation.x += (-lidT * 0.85 - parcelBuilt.lid.rotation.x) * Math.min(1, dt * 6);
+          parcelBuilt.group.scale.lerp(new THREE.Vector3(1, 1, 1), Math.min(1, dt * 8));
+          parcelBuilt.group.visible = true;
 
-        const targetItemY = revealT ? 0.05 + Math.sin(elapsed * 2.2) * 0.04 : 0.12;
-        const targetItemScale = revealT ? 1.08 : 0.01;
-        itemBuilt.group.position.y += (targetItemY - itemBuilt.group.position.y) * Math.min(1, dt * 5);
-        itemBuilt.group.scale.lerp(new THREE.Vector3(targetItemScale, targetItemScale, targetItemScale), Math.min(1, dt * 5));
-        itemBuilt.group.visible = itemBuilt.group.scale.x > 0.04;
+          itemBuilt.group.position.y += ((revealT ? 0.05 : 0.12) - itemBuilt.group.position.y) * Math.min(1, dt * 6);
+          itemBuilt.group.scale.lerp(new THREE.Vector3(0.01, 0.01, 0.01), Math.min(1, dt * 8));
+          itemBuilt.group.visible = itemBuilt.group.scale.x > 0.05;
+        }
       }
 
       sparkles.rotation.y = -elapsed * 0.2;
